@@ -14,7 +14,7 @@ A pack is a folder of short see-through loops, one per activity. The app plays t
    scripts/make-pack.sh loops/ packs/rex/
    ```
 
-   This removes the green, stands every pose on the same ground line and writes HEVC with alpha.
+   A clip with something shiny in it can lose part of it with the green. `KEY_typing=0.06` in front of the command removes less. This removes the green, stands every pose on the same ground line and writes HEVC with alpha.
 6. **Build the app with it:** `PACKS=packs make app`. Or drop the pack in `~/Library/Application Support/Furryy/packs/`.
 
 ```json
@@ -23,9 +23,13 @@ A pack is a folder of short see-through loops, one per activity. The app plays t
   "species": "dog",
   "personality": "playful",
   "tagline": "A good boy",
-  "hello": "Hi! It's me, Rex!"
+  "hello": "Hi! It's me, Rex!",
+  "iconX": 0.5,
+  "iconY": 0.33
 }
 ```
+
+`iconX` and `iconY` are where the face is in the idle picture, from 0 to 1. The app icon is centred there.
 
 One pet costs about $8 at December 2026 prices: roughly $0.15 per picture and $1 per loop, retries included.
 

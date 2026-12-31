@@ -28,7 +28,7 @@ enum Snapshot {
 
     /// `Furryy --render-icon <file.png>` writes the 1024 px app icon.
     /// Give it a second picture to put that pet on the icon instead.
-    static func writeIcon(to file: URL, poster: NSImage? = nil) throws {
+    static func writeIcon(to file: URL, poster: NSImage? = nil, face: CGPoint = CGPoint(x: 0.5, y: 0.33)) throws {
         guard let mochi = PetCatalog.template(id: "mochi") else { return }
         let icon = ZStack {
             RoundedRectangle(cornerRadius: 185, style: .continuous)
@@ -36,8 +36,8 @@ enum Snapshot {
             if let poster {
                 // Close in on the face.
                 Image(nsImage: poster).resizable().interpolation(.high)
-                    .frame(width: 1240, height: 1240)
-                    .offset(x: -68, y: 225)
+                    .frame(width: 1300, height: 1300)
+                    .offset(x: (0.5 - face.x) * 1300, y: (0.5 - face.y) * 1300 + 20)
             } else {
                 PetFigure(pet: mochi.makePet(), pose: PetPose.make(activity: .idle, time: 1.3, since: 0, seed: 0))
                     .frame(width: 760, height: 760)

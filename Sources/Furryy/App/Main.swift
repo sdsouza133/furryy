@@ -13,7 +13,10 @@ enum Main {
         if let index = arguments.firstIndex(of: "--render-icon"), arguments.count > index + 1 {
             try Snapshot.writeIcon(
                 to: URL(fileURLWithPath: arguments[index + 1]),
-                poster: arguments.count > index + 2 ? NSImage(contentsOfFile: arguments[index + 2]) : nil)
+                poster: arguments.count > index + 2 ? NSImage(contentsOfFile: arguments[index + 2]) : nil,
+                face: arguments.count > index + 4
+                    ? CGPoint(x: Double(arguments[index + 3]) ?? 0.5, y: Double(arguments[index + 4]) ?? 0.33)
+                    : CGPoint(x: 0.5, y: 0.33))
             return
         }
         if let index = arguments.firstIndex(of: "--cutout"), arguments.count > index + 2 {

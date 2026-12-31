@@ -25,14 +25,19 @@ lipo -create "${SLICES[@]}" -output "$BIN"
 
 # PACKS=<folder> builds pets with their own animations into the app (docs/PET-PACKS.md).
 # The first one becomes the app icon and is already home when the app first opens.
-POSTER=""
+ICON_ARGS=()
 if [ -n "${PACKS:-}" ]; then
   cp -R "$PACKS" "$APP/Contents/Resources/Packs"
-  POSTER="$(find "$PACKS" -name poster.png | sort | head -1)"
+  POSTER="$(find -L "$PACKS" -name poster.png | sort | head -1)"
+  MANIFEST="$(dirname "$POSTER")/pack.json"
+  # iconX and iconY in pack.json say where the face is, from 0 to 1. Both are optional.
+  ICON_ARGS=("$POSTER"
+    "$(plutil -extract iconX raw -o - "$MANIFEST" 2>/dev/null || true)"
+    "$(plutil -extract iconY raw -o - "$MANIFEST" 2>/dev/null || true)")
 fi
 
 # The icon is drawn by the app's own pet artwork.
-"$BIN" --render-icon dist/icon-1024.png ${POSTER:+"$POSTER"}
+"$BIN" --render-icon dist/icon-1024.png ${ICON_ARGS[@]+"${ICON_ARGS[@]}"}
 for size in 16 32 128 256 512; do
   sips -z "$size" "$size" dist/icon-1024.png --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
   double=$((size * 2))

@@ -8,6 +8,7 @@
 # start and end on the same picture. Needs ffmpeg. See docs/PET-PACKS.md.
 #
 # SCALE_<activity>=0.88 shrinks one clip, for a pose drawn larger than the others.
+# KEY_<activity>=0.05 removes less green, for a clip with something shiny in it.
 set -euo pipefail
 
 IN="$1"; OUT="$2"
@@ -19,10 +20,11 @@ cp "$IN/pack.json" "$OUT/pack.json"
 make_clip() {
   local name="$1" src="$IN/$1.mp4"
   local scale_var="SCALE_$name"; local scale="${!scale_var:-1}"
+  local key_var="KEY_$name"; local reach="${!key_var:-0.09}"
   # Key on the green this clip really has, read from its top-left corner.
   local green
   green=$(ffmpeg -nostdin -v error -ss 1 -i "$src" -vf "crop=40:40:20:20,scale=1:1,format=rgb24" -frames:v 1 -f rawvideo - | xxd -p)
-  local key="format=yuv444p,chromakey=0x$green:0.09:0.09,despill=type=green:mix=0.6:expand=0.1,format=rgba"
+  local key="format=yuv444p,chromakey=0x$green:$reach:$reach,despill=type=green:mix=0.6:expand=0.1,format=rgba"
   local size; size=$(awk "BEGIN{print int($SIDE*$scale/2)*2}")
   local x=$(( (SIDE - size) / 2 )) y=$(( SIDE - size ))
   if [ "$name" != held ]; then

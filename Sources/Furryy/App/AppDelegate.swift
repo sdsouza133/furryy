@@ -41,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func runDemoShots(to folder: URL) {
         Task {
             func pause(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
+            model.data.settings.hideInFullScreen = false // whatever else is open must not hide the pet
             await pause(1)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             Snapshot.captureWindows(to: folder, prefix: "arrival")
