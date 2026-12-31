@@ -9,7 +9,7 @@ TEST_FLAGS := -Xswiftc -F$(CLT_FRAMEWORKS) -Xlinker -F$(CLT_FRAMEWORKS) \
 	-Xlinker -rpath -Xlinker $(CLT_FRAMEWORKS) -Xlinker -rpath -Xlinker $(CLT_LIBS)
 endif
 
-.PHONY: help build test run app open snapshot clean
+.PHONY: help build test run app gift open snapshot clean
 
 help: ## List the commands
 	@grep -E '^[a-z]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
@@ -23,8 +23,13 @@ test: ## Run the unit tests
 run: ## Run the app straight from the build folder
 	swift run Furryy
 
+export PACKS
+
 app: ## Build dist/Furryy.app
 	./scripts/bundle.sh
+
+gift: ## Build a disk image with a pet inside: make gift PACKS=folder
+	./scripts/gift.sh
 
 open: app ## Build the app and open it
 	open dist/Furryy.app

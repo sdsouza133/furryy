@@ -13,4 +13,4 @@
 
 4. Tag the commit (`git tag v0.1.0 && git push --tags`) and attach the zip to a GitHub release.
 
-Without step 3, macOS will warn other people that the app is from an unidentified developer.
+Without step 3, other people must allow the app once in System Settings > Privacy & Security > Open Anyway. For one or two people that is fine: `make gift PACKS=folder` builds a disk image with those steps written inside.

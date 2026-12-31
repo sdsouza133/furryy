@@ -11,7 +11,9 @@ enum Main {
             return
         }
         if let index = arguments.firstIndex(of: "--render-icon"), arguments.count > index + 1 {
-            try Snapshot.writeIcon(to: URL(fileURLWithPath: arguments[index + 1]))
+            try Snapshot.writeIcon(
+                to: URL(fileURLWithPath: arguments[index + 1]),
+                poster: arguments.count > index + 2 ? NSImage(contentsOfFile: arguments[index + 2]) : nil)
             return
         }
         if let index = arguments.firstIndex(of: "--cutout"), arguments.count > index + 2 {

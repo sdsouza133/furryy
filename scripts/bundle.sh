@@ -8,17 +8,31 @@ VERSION="${VERSION:-0.1.0}"
 APP="dist/Furryy.app"
 ICONSET="dist/AppIcon.iconset"
 
-swift build -c release
-BIN="$(swift build -c release --show-bin-path)/Furryy"
+# One app for both Apple chip and Intel Macs. Built one after the other because the
+# Command Line Tools cannot build both at once.
+SLICES=()
+for arch in arm64 x86_64; do
+  swift build -c release --triple "$arch-apple-macosx14.0"
+  SLICES+=("$(swift build -c release --triple "$arch-apple-macosx14.0" --show-bin-path)/Furryy")
+done
 
 mkdir -p dist
 if [ -d "$APP" ]; then rm -r "$APP"; fi
 if [ -d "$ICONSET" ]; then rm -r "$ICONSET"; fi
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$ICONSET"
-cp "$BIN" "$APP/Contents/MacOS/Furryy"
+BIN="$APP/Contents/MacOS/Furryy"
+lipo -create "${SLICES[@]}" -output "$BIN"
+
+# PACKS=<folder> builds pets with their own animations into the app (docs/PET-PACKS.md).
+# The first one becomes the app icon and is already home when the app first opens.
+POSTER=""
+if [ -n "${PACKS:-}" ]; then
+  cp -R "$PACKS" "$APP/Contents/Resources/Packs"
+  POSTER="$(find "$PACKS" -name poster.png | sort | head -1)"
+fi
 
 # The icon is drawn by the app's own pet artwork.
-"$BIN" --render-icon dist/icon-1024.png
+"$BIN" --render-icon dist/icon-1024.png ${POSTER:+"$POSTER"}
 for size in 16 32 128 256 512; do
   sips -z "$size" "$size" dist/icon-1024.png --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
   double=$((size * 2))

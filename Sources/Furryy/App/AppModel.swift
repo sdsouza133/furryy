@@ -51,6 +51,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var hasAPIKey = false
 
     let store: DataStore
+    /// Pets with their own animations: built into the app, or dropped in the data folder.
+    let packs: [PetPack]
     private var brains: [UUID: PetBrain] = [:]
     private var photos: [UUID: NSImage] = [:]
     private var announcedReminders: Set<UUID> = []
@@ -58,9 +60,15 @@ final class AppModel: ObservableObject {
     private var timer: Timer?
     private var saveTask: Task<Void, Never>?
     private var tickCount = 0
+    /// Developer tool: holds every pet in one activity while pictures are taken.
+    var pinnedActivity: PetActivity? { didSet { tick() } }
 
     init(store: DataStore = DataStore(directory: DataStore.defaultDirectory)) {
         self.store = store
+        packs = PetPack.find(in: [
+            store.directory.appendingPathComponent("packs", isDirectory: true),
+            Bundle.main.resourceURL?.appendingPathComponent("Packs", isDirectory: true),
+        ].compactMap { $0 })
         data = store.load()
         // Reading the Keychain can show a system prompt, so only do it when Claude is on.
         if data.settings.useClaude { loadAPIKey() }
@@ -75,6 +83,8 @@ final class AppModel: ObservableObject {
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+        // A copy of the app that comes with its own pet opens with that pet already home.
+        if !data.hasOnboarded, data.pets.isEmpty { packs.forEach { adopt($0) } }
         tick()
     }
 
@@ -112,7 +122,8 @@ final class AppModel: ObservableObject {
             brain.config.chatterMeanInterval = quiet ? nil : settings.chattiness.meanInterval
             let events = brain.tick(now: now, input: input)
             brains[pet.id] = brain
-            if activities[pet.id] != brain.activity { activities[pet.id] = brain.activity }
+            let activity = pinnedActivity ?? brain.activity
+            if activities[pet.id] != activity { activities[pet.id] = activity }
 
             for event in events {
                 switch event {
@@ -184,11 +195,21 @@ final class AppModel: ObservableObject {
     }
 
     func photo(for pet: Pet) -> NSImage? {
-        guard let file = pet.photoFile else { return nil }
         if let cached = photos[pet.id] { return cached }
-        let image = NSImage(contentsOf: store.photoURL(named: file))
+        guard let url = pack(for: pet)?.posterURL ?? pet.photoFile.map(store.photoURL(named:)) else { return nil }
+        let image = NSImage(contentsOf: url)
         photos[pet.id] = image
         return image
+    }
+
+    func pack(for pet: Pet) -> PetPack? {
+        pet.packID.flatMap { id in packs.first { $0.id == id } }
+    }
+
+    func adopt(_ pack: PetPack) {
+        let pet = pack.makePet()
+        welcome(pet)
+        if let hello = pack.manifest.hello { show(hello, over: pet.id) }
     }
 
     @discardableResult

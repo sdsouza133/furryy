@@ -61,6 +61,8 @@ public struct Pet: Codable, Identifiable, Equatable, Sendable {
     public var personality: Personality
     /// File name of the cut-out photo inside the data folder, for pets made from a photo.
     public var photoFile: String?
+    /// Name of the video pack this pet is played from, for pets with their own animations.
+    public var packID: String?
     /// Size multiplier, 0.6 to 1.6.
     public var scale: Double
     /// Where the pet's feet are on screen (bottom centre), in screen points.

@@ -130,7 +130,7 @@ struct PetStageView: View {
                         .transition(.scale(scale: 0.6, anchor: .bottom).combined(with: .opacity))
                         .id(bubble.id)
                 }
-                LivePetView(pet: pet, activity: model.activities[petID] ?? .idle, photo: model.photo(for: pet))
+                LivePetView(pet: pet, activity: model.activities[petID] ?? .idle, photo: model.photo(for: pet), pack: model.pack(for: pet))
                     .frame(width: side, height: side)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

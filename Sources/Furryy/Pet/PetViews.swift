@@ -50,21 +50,36 @@ struct LivePetView: View {
     let pet: Pet
     let activity: PetActivity
     var photo: NSImage?
+    var pack: PetPack?
 
     @State private var activityStart = Date()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
-            PetFigure(
-                pet: pet,
-                pose: PetPose.make(
-                    activity: activity,
-                    time: timeline.date.timeIntervalSinceReferenceDate,
-                    since: max(0, timeline.date.timeIntervalSince(activityStart)),
-                    seed: pet.motionSeed,
-                    motion: reduceMotion ? 0.2 : 1),
-                photo: photo)
+            let pose = PetPose.make(
+                activity: activity,
+                time: timeline.date.timeIntervalSinceReferenceDate,
+                since: max(0, timeline.date.timeIntervalSince(activityStart)),
+                seed: pet.motionSeed,
+                motion: reduceMotion ? 0.2 : 1)
+            if let pack {
+                ZStack {
+                    if activity != .held {
+                        Canvas { context, size in
+                            PetPainter.drawBackdrop(&context, size: size, pose: PetPose())
+                        }
+                    }
+                    ClipPlayerView(pack: pack, activity: activity, still: reduceMotion)
+                    Canvas { context, size in
+                        var effects = pose
+                        effects.laptop = false // the clip has its own
+                        PetPainter.drawOverlay(&context, size: size, pose: effects)
+                    }
+                }
+            } else {
+                PetFigure(pet: pet, pose: pose, photo: photo)
+            }
         }
         .aspectRatio(1, contentMode: .fit)
         .onChange(of: activity) { activityStart = Date() }

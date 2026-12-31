@@ -13,6 +13,17 @@ struct AdoptPage: View {
                 title: "Adopt",
                 subtitle: "Bring home a friend. Every pet is free, and you can keep as many as your desk can hold.")
 
+            if !packs.isEmpty {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 190, maximum: 280), spacing: 16)], spacing: 16) {
+                    ForEach(packs) { pack in
+                        AdoptCard(name: pack.manifest.name, tagline: pack.manifest.tagline, pet: pack.makePet(), pack: pack) {
+                            model.adopt(pack)
+                            model.homeSection = .pets
+                        }
+                    }
+                }
+            }
+
             PhotoAdoption(model: model)
 
             HStack {
@@ -30,7 +41,7 @@ struct AdoptPage: View {
 
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 190, maximum: 280), spacing: 16)], spacing: 16) {
                 ForEach(PetCatalog.templates.filter { filter == nil || $0.species == filter }) { template in
-                    TemplateCard(template: template) {
+                    AdoptCard(name: template.name, tagline: template.tagline, pet: template.makePet()) {
                         model.adopt(template)
                         model.homeSection = .pets
                     }
@@ -38,28 +49,36 @@ struct AdoptPage: View {
             }
         }
     }
+
+    /// Packs whose pet is not home yet.
+    private var packs: [PetPack] {
+        model.packs.filter { pack in !model.data.pets.contains { $0.packID == pack.id } }
+    }
 }
 
-private struct TemplateCard: View {
-    let template: PetTemplate
+private struct AdoptCard: View {
+    let name: String
+    let tagline: String
+    let pet: Pet
+    var pack: PetPack?
     var adopt: () -> Void
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            LivePetView(pet: preview, activity: .idle)
+            LivePetView(pet: preview, activity: .idle, pack: pack)
                 .frame(height: 120)
                 .frame(maxWidth: .infinity)
                 .background(Theme.backdrop(scheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
-                Text(template.name)
+                Text(name)
                     .font(.system(.title3, design: .rounded, weight: .semibold))
-                Text(template.tagline)
+                Text(tagline)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(2, reservesSpace: true)
             }
-            Button("Adopt \(template.name)", action: adopt)
+            Button("Adopt \(name)", action: adopt)
                 .buttonStyle(.bordered)
                 .frame(maxWidth: .infinity)
         }
@@ -70,7 +89,7 @@ private struct TemplateCard: View {
     // A fixed id keeps the preview's blinking steady between redraws.
     private var preview: Pet {
         Pet(id: UUID(uuidString: "00000000-0000-0000-0000-000000000000")!,
-            name: template.name, species: template.species, coat: template.coat, personality: template.personality)
+            name: name, species: pet.species, coat: pet.coat, personality: pet.personality)
     }
 }
 

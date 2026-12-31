@@ -151,7 +151,7 @@ private struct PetCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            LivePetView(pet: pet, activity: model.activities[pet.id] ?? .idle, photo: model.photo(for: pet))
+            LivePetView(pet: pet, activity: model.activities[pet.id] ?? .idle, photo: model.photo(for: pet), pack: model.pack(for: pet))
                 .frame(height: 150)
                 .frame(maxWidth: .infinity)
                 .background(Theme.backdrop(scheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))

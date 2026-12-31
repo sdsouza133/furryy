@@ -1,0 +1,49 @@
+#!/bin/bash
+# Turns green-screen loops into a Furryy pet pack.
+#
+#   scripts/make-pack.sh <loops folder> <pack folder>
+#
+# The loops folder holds square clips named after activities (idle.mp4, typing.mp4,
+# napping.mp4, petted.mp4, greeting.mp4, held.mp4) and a pack.json. Each clip should
+# start and end on the same picture. Needs ffmpeg. See docs/PET-PACKS.md.
+#
+# SCALE_<activity>=0.88 shrinks one clip, for a pose drawn larger than the others.
+set -euo pipefail
+
+IN="$1"; OUT="$2"
+SIDE=640          # 200 pt at the largest pet size, on a Retina screen
+GROUND=595        # where the feet stand, matching PetPainter.ground (186 of 200)
+mkdir -p "$OUT"
+cp "$IN/pack.json" "$OUT/pack.json"
+
+make_clip() {
+  local name="$1" src="$IN/$1.mp4"
+  local scale_var="SCALE_$name"; local scale="${!scale_var:-1}"
+  # Key on the green this clip really has, read from its top-left corner.
+  local green
+  green=$(ffmpeg -nostdin -v error -ss 1 -i "$src" -vf "crop=40:40:20:20,scale=1:1,format=rgb24" -frames:v 1 -f rawvideo - | xxd -p)
+  local key="format=yuv444p,chromakey=0x$green:0.09:0.09,despill=type=green:mix=0.6:expand=0.1,format=rgba"
+  local size; size=$(awk "BEGIN{print int($SIDE*$scale/2)*2}")
+  local x=$(( (SIDE - size) / 2 )) y=$(( SIDE - size ))
+  if [ "$name" != held ]; then
+    # Stand every pose on the same ground line.
+    local bottom
+    bottom=$(ffmpeg -nostdin -hide_banner -i "$src" -vf "$key,scale=$size:$size,format=yuva444p,alphaextract,bbox=min_val=128" -frames:v 1 -f null - 2>&1 | grep -o ' y2:[0-9]*' | head -1 | cut -d: -f2)
+    y=$(( GROUND - bottom ))
+  fi
+  # The last frame repeats the first, so drop it to keep the loop smooth.
+  local frames; frames=$(ffprobe -v error -select_streams v -show_entries stream=nb_frames -of csv=p=0 "$src")
+  ffmpeg -nostdin -v error -y -f lavfi -i "color=black@0:s=${SIDE}x${SIDE}:r=24,format=rgba" -i "$src" \
+    -filter_complex "[1]$key,scale=$size:$size:flags=lanczos[p];[0][p]overlay=$x:$y:format=rgb:shortest=1,format=bgra" \
+    -frames:v $((frames - 1)) -an -c:v hevc_videotoolbox -q:v 70 -alpha_quality 0.9 -tag:v hvc1 "$OUT/$name.mov"
+  if [ "$name" = idle ]; then
+    ffmpeg -nostdin -v error -y -i "$src" -vf "$key,scale=$SIDE:$SIDE:flags=lanczos" -frames:v 1 "$OUT/poster.png"
+  fi
+  echo "made $name.mov (scale $scale, y $y)"
+}
+
+pids=()
+for src in "$IN"/*.mp4; do make_clip "$(basename "$src" .mp4)" & pids+=($!); done
+failed=0
+for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+[ "$failed" = 0 ] || { echo "A clip could not be made." >&2; exit 1; }

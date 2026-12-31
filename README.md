@@ -8,6 +8,7 @@ A small, kind desktop pet for your Mac. It sits above your windows, naps when yo
 
 - **Lives on your desktop.** Drag a pet anywhere. It stays above other windows and never takes keyboard focus.
 - **Your own cat or dog.** Drop in a photo and Furryy cuts your pet out of the background and brings it to life. The photo never leaves your Mac.
+- **Fully animated real pets.** A pet pack turns a real pet into see-through 3D-film loops for sitting, sleeping, typing, waving and being cuddled. See [docs/PET-PACKS.md](docs/PET-PACKS.md).
 - **Twelve drawn friends.** Cats, dogs, rabbits, birds, a fox and a bear, each with a personality.
 - **Reacts to you.** Types on a tiny laptop while you type, naps after a few quiet minutes, waves when you come back, purrs when stroked.
 - **Chats and remembers.** A built-in brain works offline and free. Add your own Claude key for real conversations.
@@ -37,7 +38,7 @@ make open    # builds and opens it
 
 Look for the paw in the menu bar. Other commands: `make run` (debug build), `make test`, `make snapshot` (draws every pet to `build/snapshots`), `make help`.
 
-The app is signed for your own Mac only. To share it with other people it needs an Apple Developer ID; see [docs/RELEASING.md](docs/RELEASING.md).
+The app runs on Apple chip and Intel Macs. On another Mac, the first open needs System Settings > Privacy & Security > Open Anyway. An Apple Developer ID removes that step; see [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Using it
 
@@ -62,6 +63,6 @@ More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [CONTRIBUTING.md](CONTR
 
 ## Not built yet
 
-- Photo pets move as one cut-out (breathing, bouncing, tilting). They do not get newly drawn poses.
+- A photo dropped into the app moves as one cut-out (breathing, bouncing, tilting). Fully animated pets are made outside the app as pet packs.
 - No pet sharing or gallery.
 - No licence has been chosen yet, so all rights are reserved for now.

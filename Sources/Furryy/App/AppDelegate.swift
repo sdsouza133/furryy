@@ -31,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             home.show(section: .adopt)
         }
         if let index = CommandLine.arguments.firstIndex(of: "--demo-shots"), CommandLine.arguments.count > index + 1 {
+            ClipPlayerNSView.playsWhenHidden = true
             runDemoShots(to: URL(fileURLWithPath: CommandLine.arguments[index + 1]))
         }
     }
@@ -41,6 +42,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Task {
             func pause(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
             await pause(1)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            Snapshot.captureWindows(to: folder, prefix: "arrival")
+            for activity in PetActivity.allCases {
+                model.pinnedActivity = activity
+                await pause(1.4)
+                Snapshot.captureWindows(to: folder, prefix: "mood-\(activity.rawValue)")
+            }
+            model.pinnedActivity = nil
             if model.data.pets.isEmpty {
                 for id in ["mochi", "biscuit"] {
                     if let template = PetCatalog.template(id: id) { model.adopt(template) }
