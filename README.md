@@ -45,7 +45,7 @@ The app runs on Apple chip and Intel Macs. On another Mac, the first open needs 
 | Click or stroke | Pet it |
 | Double-click | See a surprise trick |
 | Drag and let go fast | Send it running across the screen and back |
-| Right-click | Tricks, nap, size, hide, open Furryy |
+| Right-click | Tricks, nap, size, hide, open Furryy, quit |
 
 ## Project layout
 

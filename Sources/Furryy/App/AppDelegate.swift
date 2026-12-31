@@ -145,6 +145,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(ActionMenuItem("Hide Pets", symbol: "eye.slash") { [weak self] in self?.model.data.settings.petsVisible = false })
         menu.addItem(ActionMenuItem("Open Furryy", symbol: "macwindow") { [weak self] in self?.home.show() })
+        // The menu bar paw can be hidden behind a notch, so quitting must be possible from here too.
+        menu.addItem(.separator())
+        menu.addItem(ActionMenuItem("Quit Furryy") { NSApp.terminate(nil) })
         return menu
     }
 

@@ -21,7 +21,8 @@ $NAME will be waiting on your desktop.
 
 Click or stroke to pet. Double-click for a surprise trick. Drag to carry.
 Throw (drag and let go fast) for zoomies. Right-click for all the tricks, a nap, or a new size.
-To have $NAME there every day: paw in the menu bar > Settings > Open Furryy when I log in.
+To have $NAME there every day: right-click > Open Furryy > Settings > Open Furryy when I log in.
+To close: right-click > Quit Furryy.
 
 Needs macOS 14 or later.
 TXT
