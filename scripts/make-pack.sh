@@ -8,6 +8,7 @@
 # start and end on the same picture. Needs ffmpeg. See docs/PET-PACKS.md.
 #
 # SCALE_<activity>=0.88 shrinks one clip, for a pose drawn larger than the others.
+# SPEED_<activity>=1.3 plays one clip faster.
 # KEY_<activity>=0.05 removes less green, for a clip with something shiny in it.
 set -euo pipefail
 
@@ -20,6 +21,7 @@ cp "$IN/pack.json" "$OUT/pack.json"
 make_clip() {
   local name="$1" src="$IN/$1.mp4"
   local scale_var="SCALE_$name"; local scale="${!scale_var:-1}"
+  local speed_var="SPEED_$name"; local rate; rate=$(awk "BEGIN{print 24*${!speed_var:-1}}")
   local key_var="KEY_$name"; local reach="${!key_var:-0.09}"
   # Key on the green this clip really has, read from its top-left corner.
   local green
@@ -36,11 +38,11 @@ make_clip() {
   # A paw or a ball that leaves the picture fades at the sides instead of being cut off.
   # The last frame repeats the first, so drop it to keep the loop smooth.
   local frames; frames=$(ffprobe -v error -select_streams v -show_entries stream=nb_frames -of csv=p=0 "$src")
-  ffmpeg -nostdin -v error -y -f lavfi -i "color=black@0:s=${SIDE}x${SIDE}:r=24,format=rgba" -i "$src" \
+  ffmpeg -nostdin -v error -y -f lavfi -i "color=black@0:s=${SIDE}x${SIDE}:r=$rate,format=rgba" -r "$rate" -i "$src" \
     -filter_complex "
       [1]$key,scale=$size:$size:flags=lanczos[pet];
       [0][pet]overlay=$x:$y:format=rgb:shortest=1,format=rgba,split[full][copy];
-      color=black:s=${SIDE}x${SIDE}:r=24,format=gray,trim=end_frame=1,geq=lum='255*min(1\\,min(X\\,W-1-X)/18)',loop=-1:1[sides];
+      color=black:s=${SIDE}x${SIDE}:r=$rate,format=gray,trim=end_frame=1,geq=lum='255*min(1\\,min(X\\,W-1-X)/18)',loop=-1:1[sides];
       [copy]alphaextract,format=gray[alpha];
       [alpha][sides]blend=all_mode=multiply:shortest=1[soft];
       [full][soft]alphamerge,format=bgra" \

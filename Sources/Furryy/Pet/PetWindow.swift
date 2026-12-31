@@ -262,7 +262,7 @@ final class PetWindowController {
             home: panel.frame.midX,
             left: screen.visibleFrame.minX + half,
             right: screen.visibleFrame.maxX - half,
-            speed: 420 * interaction.frame.width / 200)
+            speed: 440 * interaction.frame.width / 200)
         guard let path else { return nil }
         run = (path, CACurrentMediaTime(), panel.frame.minY)
         model.turn(petID, right: path.position(at: 0).facingRight)
