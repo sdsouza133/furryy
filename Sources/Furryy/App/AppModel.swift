@@ -1,0 +1,381 @@
+import AppKit
+import Combine
+import FurryyCore
+
+/// A speech bubble above a pet.
+struct Bubble: Identifiable, Equatable {
+    let id = UUID()
+    var text: String
+    /// Set when the bubble is a reminder waiting for "Done" or "Later".
+    var reminderID: UUID?
+    var expiresAt: Date?
+}
+
+enum HomeSection: String, CaseIterable, Identifiable {
+    case pets, adopt, reminders, memories, settings
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .pets: "My Pets"
+        case .adopt: "Adopt"
+        case .reminders: "Reminders"
+        case .memories: "Memories"
+        case .settings: "Settings"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .pets: "pawprint.fill"
+        case .adopt: "heart.fill"
+        case .reminders: "bell.fill"
+        case .memories: "brain.head.profile"
+        case .settings: "gearshape.fill"
+        }
+    }
+}
+
+/// The app's single source of truth. Owns saved data, runs each pet's brain twice a
+/// second, and decides when pets speak.
+@MainActor
+final class AppModel: ObservableObject {
+    @Published var data: AppData { didSet { if data != oldValue { scheduleSave() } } }
+    @Published var homeSection: HomeSection = .pets
+    @Published var chatNotice: String?
+    @Published private(set) var activities: [UUID: PetActivity] = [:]
+    @Published private(set) var bubbles: [UUID: Bubble] = [:]
+    @Published private(set) var thinking: Set<UUID> = []
+    @Published private(set) var hiddenForFullScreen = false
+    @Published private(set) var hasAPIKey = false
+
+    let store: DataStore
+    private var brains: [UUID: PetBrain] = [:]
+    private var photos: [UUID: NSImage] = [:]
+    private var announcedReminders: Set<UUID> = []
+    private var apiKey: String?
+    private var timer: Timer?
+    private var saveTask: Task<Void, Never>?
+    private var tickCount = 0
+
+    init(store: DataStore = DataStore(directory: DataStore.defaultDirectory)) {
+        self.store = store
+        data = store.load()
+        // Reading the Keychain can show a system prompt, so only do it when Claude is on.
+        if data.settings.useClaude { loadAPIKey() }
+    }
+
+    // MARK: Lifecycle
+
+    func start() {
+        timer?.invalidate()
+        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.tick() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+        tick()
+    }
+
+    func flush() {
+        saveTask?.cancel()
+        try? store.save(data)
+    }
+
+    private func scheduleSave() {
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled, let self else { return }
+            try? self.store.save(self.data)
+        }
+    }
+
+    // MARK: The heartbeat
+
+    private func tick(now: Date = Date()) {
+        tickCount += 1
+        if tickCount % 4 == 1 {
+            let fullScreen = data.settings.hideInFullScreen && FullScreenProbe.frontmostAppIsFullScreen()
+            if fullScreen != hiddenForFullScreen { hiddenForFullScreen = fullScreen }
+        }
+
+        let input = InputProbe.snapshot()
+        let settings = data.settings
+        let quiet = settings.isQuiet(at: now) || !petsOnScreen
+        var welcomed = false
+
+        for pet in data.pets {
+            var brain = brains[pet.id] ?? PetBrain()
+            brain.config.reactToTyping = settings.reactToTyping
+            brain.config.chatterMeanInterval = quiet ? nil : settings.chattiness.meanInterval
+            let events = brain.tick(now: now, input: input)
+            brains[pet.id] = brain
+            if activities[pet.id] != brain.activity { activities[pet.id] = brain.activity }
+
+            for event in events {
+                switch event {
+                case .welcomeBack(let away):
+                    if !welcomed, !quiet {
+                        say(.welcomeBack(minutesAway: Int(away / 60)), pet: pet)
+                        welcomed = true
+                    }
+                case .chatter:
+                    let others = data.pets.filter { $0.id != pet.id }
+                    if let other = others.randomElement(), Int.random(in: 0..<3) == 0 {
+                        say(.companion(otherName: other.name), pet: pet)
+                    } else {
+                        say(.chatter(hour: Calendar.current.component(.hour, from: now)), pet: pet)
+                    }
+                case .activityChanged:
+                    break
+                }
+            }
+        }
+
+        for (petID, bubble) in bubbles {
+            if let expires = bubble.expiresAt, now >= expires {
+                bubbles[petID] = nil
+            } else if let reminderID = bubble.reminderID,
+                      !(data.reminders.first { $0.id == reminderID }?.isDue(at: now) ?? false) {
+                bubbles[petID] = nil
+                announcedReminders.remove(reminderID)
+            }
+        }
+        announceDueReminders(now: now)
+    }
+
+    var petsOnScreen: Bool {
+        data.settings.petsVisible && !hiddenForFullScreen && !data.pets.isEmpty
+    }
+
+    private func announceDueReminders(now: Date) {
+        // Reminders were asked for, so they ignore "how chatty", but still respect quiet time.
+        let settings = data.settings
+        let resting = settings.quietHours.contains(now) || (settings.quietUntil.map { now < $0 } ?? false)
+        guard petsOnScreen, !resting else { return }
+        for reminder in data.reminders where reminder.isDue(at: now) && !announcedReminders.contains(reminder.id) {
+            guard let pet = data.pets.first(where: { bubbles[$0.id]?.reminderID == nil }) else { return }
+            bubbles[pet.id] = Bubble(
+                text: Phrasebook.line(for: .reminder(title: reminder.title), pet: pet),
+                reminderID: reminder.id)
+            announcedReminders.insert(reminder.id)
+            brains[pet.id]?.greet(now: now)
+        }
+    }
+
+    // MARK: Speaking
+
+    private func say(_ kind: SpeechKind, pet: Pet) {
+        show(Phrasebook.line(for: kind, pet: pet), over: pet.id)
+    }
+
+    private func show(_ text: String, over petID: UUID) {
+        guard !text.isEmpty, bubbles[petID]?.reminderID == nil else { return }
+        let seconds = 3 + Double(text.count) * 0.06
+        bubbles[petID] = Bubble(text: text, expiresAt: Date().addingTimeInterval(seconds))
+    }
+
+    // MARK: Pets
+
+    func pet(_ id: UUID) -> Pet? {
+        data.pets.first { $0.id == id }
+    }
+
+    func photo(for pet: Pet) -> NSImage? {
+        guard let file = pet.photoFile else { return nil }
+        if let cached = photos[pet.id] { return cached }
+        let image = NSImage(contentsOf: store.photoURL(named: file))
+        photos[pet.id] = image
+        return image
+    }
+
+    @discardableResult
+    func adopt(_ template: PetTemplate, name: String? = nil) -> Pet {
+        let pet = template.makePet(named: name)
+        welcome(pet)
+        return pet
+    }
+
+    func adoptPhoto(png: Data, name: String, species: Species, personality: Personality) throws {
+        let id = UUID()
+        let file = "\(id.uuidString).png"
+        try store.savePhoto(png, named: file)
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pet = Pet(
+            id: id, name: trimmed.isEmpty ? "Buddy" : trimmed, species: species,
+            coat: PetCatalog.photoCoat, personality: personality, photoFile: file)
+        welcome(pet)
+    }
+
+    private func welcome(_ pet: Pet) {
+        data.pets.append(pet)
+        data.hasOnboarded = true
+        data.settings.petsVisible = true
+        var brain = PetBrain()
+        brain.greet(now: Date())
+        brains[pet.id] = brain
+        activities[pet.id] = .greeting
+        say(.hello, pet: pet)
+    }
+
+    func sendAway(_ petID: UUID) {
+        guard let pet = pet(petID) else { return }
+        if let file = pet.photoFile { store.deletePhoto(named: file) }
+        data.pets.removeAll { $0.id == petID }
+        data.chats[petID.uuidString] = nil
+        brains[petID] = nil
+        photos[petID] = nil
+        activities[petID] = nil
+        if let reminderID = bubbles[petID]?.reminderID { announcedReminders.remove(reminderID) }
+        bubbles[petID] = nil
+    }
+
+    func update(_ petID: UUID, _ change: (inout Pet) -> Void) {
+        guard let index = data.pets.firstIndex(where: { $0.id == petID }) else { return }
+        change(&data.pets[index])
+    }
+
+    func stroke(_ petID: UUID) {
+        guard let pet = pet(petID) else { return }
+        let wasNapping = brains[petID]?.activity == .napping
+        brains[petID, default: PetBrain()].pet(now: Date())
+        activities[petID] = .petted
+        say(wasNapping ? .wokenUp : .petted, pet: pet)
+    }
+
+    func hold(_ petID: UUID) {
+        brains[petID, default: PetBrain()].hold()
+        activities[petID] = .held
+    }
+
+    func release(_ petID: UUID, at anchor: CGPoint) {
+        brains[petID]?.release()
+        activities[petID] = brains[petID]?.activity ?? .idle
+        update(petID) {
+            $0.anchorX = anchor.x
+            $0.anchorY = anchor.y
+        }
+    }
+
+    func isNapping(_ petID: UUID) -> Bool {
+        brains[petID]?.activity == .napping
+    }
+
+    func toggleNap(_ petID: UUID) {
+        if isNapping(petID) {
+            stroke(petID)
+        } else {
+            brains[petID, default: PetBrain()].napNow()
+            activities[petID] = .napping
+            bubbles[petID] = nil
+        }
+    }
+
+    // MARK: Quiet
+
+    var isQuietForNow: Bool {
+        data.settings.quietUntil.map { Date() < $0 } ?? false
+    }
+
+    func setQuietForAnHour(_ quiet: Bool) {
+        data.settings.quietUntil = quiet ? Date().addingTimeInterval(3600) : nil
+        if quiet { bubbles = bubbles.filter { $0.value.reminderID != nil } }
+    }
+
+    // MARK: Reminders
+
+    func completeReminder(_ id: UUID) {
+        guard let index = data.reminders.firstIndex(where: { $0.id == id }) else { return }
+        data.reminders[index].markDone()
+        announcedReminders.remove(id)
+        for (petID, bubble) in bubbles where bubble.reminderID == id {
+            bubbles[petID] = nil
+            if let pet = pet(petID) { say(.reminderDone, pet: pet) }
+        }
+    }
+
+    func snoozeReminder(_ id: UUID, minutes: Int = 10) {
+        guard let index = data.reminders.firstIndex(where: { $0.id == id }) else { return }
+        data.reminders[index].snooze(minutes: minutes)
+        announcedReminders.remove(id)
+        for (petID, bubble) in bubbles where bubble.reminderID == id {
+            bubbles[petID] = nil
+        }
+    }
+
+    // MARK: Memories
+
+    func remember(_ text: String) {
+        MemoryBook.add(text, to: &data.memories)
+    }
+
+    // MARK: Chat
+
+    func messages(for petID: UUID) -> [ChatMessage] {
+        data.chats[petID.uuidString] ?? []
+    }
+
+    func send(_ text: String, to petID: UUID) async {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let pet = pet(petID), !thinking.contains(petID) else { return }
+        let key = petID.uuidString
+        let history = data.chats[key] ?? []
+        data.chats[key, default: []].append(ChatMessage(role: .user, text: trimmed))
+        chatNotice = nil
+        thinking.insert(petID)
+        defer { thinking.remove(petID) }
+
+        let context = ChatContext(pet: pet, memories: data.memories.map(\.text), history: history)
+        let local = LocalChatEngine()
+        var reply: ChatReply
+        if data.settings.useClaude, let apiKey {
+            do {
+                reply = try await ClaudeChatEngine(apiKey: apiKey, model: data.settings.claudeModel)
+                    .reply(to: trimmed, context: context)
+            } catch {
+                chatNotice = "\(error.localizedDescription) \(pet.name) answered with the built-in brain instead."
+                reply = local.answer(trimmed, context: context)
+            }
+        } else {
+            reply = local.answer(trimmed, context: context)
+        }
+
+        // The pet may have been sent away while we waited.
+        guard self.pet(petID) != nil else { return }
+        var thread = data.chats[key] ?? []
+        thread.append(ChatMessage(role: .pet, text: reply.text))
+        data.chats[key] = Array(thread.suffix(AppData.chatHistoryLimit))
+        for fact in reply.newMemories { remember(fact) }
+    }
+
+    func clearChat(_ petID: UUID) {
+        data.chats[petID.uuidString] = nil
+    }
+
+    // MARK: Claude key
+
+    func loadAPIKey() {
+        apiKey = Keychain.readAPIKey()
+        hasAPIKey = apiKey != nil
+    }
+
+    func saveAPIKey(_ key: String) -> Bool {
+        guard Keychain.saveAPIKey(key) else { return false }
+        apiKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        hasAPIKey = true
+        return true
+    }
+
+    func removeAPIKey() {
+        Keychain.deleteAPIKey()
+        apiKey = nil
+        hasAPIKey = false
+        data.settings.useClaude = false
+    }
+
+    var usingClaude: Bool {
+        data.settings.useClaude && hasAPIKey
+    }
+}
