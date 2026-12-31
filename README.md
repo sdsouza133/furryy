@@ -1,6 +1,6 @@
 # Furryy
 
-A small, kind desktop pet for your Mac. It sits above your windows, naps when you step away, types along when you type, purrs when you stroke it, remembers what you tell it, and reminds you of the things you asked it to.
+A small, kind desktop pet for your Mac. It sits above your windows, naps when you step away, types along when you type, purrs when you stroke it, does tricks, and reminds you of the things you asked it to.
 
 ![Twelve pets in six moods](docs/images/pets.png)
 
@@ -11,21 +11,18 @@ A small, kind desktop pet for your Mac. It sits above your windows, naps when yo
 - **Fully animated real pets.** A pet pack turns a real pet into see-through 3D-film loops for sitting, sleeping, typing, waving and being cuddled. See [docs/PET-PACKS.md](docs/PET-PACKS.md).
 - **Twelve drawn friends.** Cats, dogs, rabbits, birds, a fox and a bear, each with a personality.
 - **Reacts to you.** Types on a tiny laptop while you type, naps after a few quiet minutes, waves when you come back, purrs when stroked.
-- **Chats and remembers.** A built-in brain works offline and free. Add your own Claude key for real conversations.
+- **Does tricks.** Runs across the screen, plays ball, rolls over, chases its tail and bows to play.
 - **Gentle reminders.** Water, stretch, meds, feeding, walks, vet visits, birthdays, with Done and Snooze.
 - **Stays out of the way.** Quiet hours, "quiet for an hour", and it hides when an app is full screen.
 
-| Adopt | Chat |
-| --- | --- |
-| ![Adopt page](docs/images/adopt.png) | ![Chat panel](docs/images/chat.png) |
+![Adopt page](docs/images/adopt.png)
 
 ## Privacy
 
 - No account, no sign-in, no tracking, no payments.
 - Furryy never reads what you type. It only asks macOS how many seconds ago the last key was pressed, which needs no permission.
 - Photos are cut out on your Mac with Apple's Vision framework.
-- Everything is saved in `~/Library/Application Support/Furryy`. Your Claude key, if you add one, is kept in the macOS Keychain.
-- Only if you turn on Claude: each message you send, the recent chat and your pets' memories go to Anthropic to write the reply.
+- Everything is saved in `~/Library/Application Support/Furryy`. Furryy never uses the internet.
 
 ## Install and run
 
@@ -46,13 +43,14 @@ The app runs on Apple chip and Intel Macs. On another Mac, the first open needs 
 | --- | --- |
 | Drag | Move the pet |
 | Click or stroke | Pet it |
-| Double-click | Chat |
-| Right-click | Nap, size, hide, open Furryy |
+| Double-click | See a surprise trick |
+| Drag and let go fast | Send it running across the screen and back |
+| Right-click | Tricks, nap, size, hide, open Furryy |
 
 ## Project layout
 
 ```
-Sources/FurryyCore   Logic with no user interface: pet behaviour, reminders, memory, chat, saving
+Sources/FurryyCore   Logic with no user interface: pet behaviour, tricks, reminders, saving
 Sources/Furryy       The Mac app: windows, drawing, pages, system access
 Tests/FurryyCoreTests  Unit tests for FurryyCore
 scripts/bundle.sh    Builds Furryy.app

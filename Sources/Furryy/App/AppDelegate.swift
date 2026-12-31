@@ -2,13 +2,12 @@ import AppKit
 import FurryyCore
 import SwiftUI
 
-/// Wires the pieces together: the menu bar item, the pet windows, chat and the main window.
+/// Wires the pieces together: the menu bar item, the pet windows and the main window.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let model = AppModel()
     private lazy var petWindows = PetWindowManager(model: model)
-    private lazy var chat = ChatPanelController(model: model)
-    private lazy var home = HomeWindowController(model: model) { [weak self] id in self?.openChat(id) }
+    private lazy var home = HomeWindowController(model: model)
     private var statusItem: NSStatusItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -23,7 +22,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem = item
 
         petWindows.menuProvider = { [weak self] id in self?.petMenu(for: id) ?? NSMenu() }
-        petWindows.openChat = { [weak self] id in self?.openChat(id) }
         petWindows.start()
         model.start()
 
@@ -51,6 +49,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 Snapshot.captureWindows(to: folder, prefix: "mood-\(activity.rawValue)")
             }
             model.pinnedActivity = nil
+            if let pet = model.data.pets.first {
+                model.stroke(pet.id)
+                model.perform(.running, by: pet.id)
+                for step in 0..<12 {
+                    let x = petWindows.frame(of: pet.id)?.midX ?? 0
+                    print("run", step, Int(x), model.facingRight.contains(pet.id) ? "right" : "left", model.activities[pet.id]?.rawValue ?? "-")
+                    if step == 2 || step == 7 { Snapshot.captureWindows(to: folder, prefix: "run-\(step)") }
+                    await pause(0.8)
+                }
+            }
             if model.data.pets.isEmpty {
                 for id in ["mochi", "biscuit"] {
                     if let template = PetCatalog.template(id: id) { model.adopt(template) }
@@ -60,24 +68,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 Reminder(kind: .water, schedule: .once(Date())),
                 Reminder(kind: .walk, schedule: .daily(minuteOfDay: 18 * 60)),
             ]
-            model.remember("Their cat is called Luna")
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let size = CGSize(width: 760, height: 620)
             func file(_ name: String) -> URL { folder.appendingPathComponent("\(name).png") }
-            Snapshot.capture(PetsPage(model: model, openChat: { _ in }).tint(Theme.accent), size: size, to: file("page-pets"))
+            Snapshot.capture(PetsPage(model: model).tint(Theme.accent), size: size, to: file("page-pets"))
             Snapshot.capture(AdoptPage(model: model).tint(Theme.accent), size: CGSize(width: 760, height: 900), to: file("page-adopt"))
             Snapshot.capture(RemindersPage(model: model).tint(Theme.accent), size: size, to: file("page-reminders"))
-            Snapshot.capture(MemoriesPage(model: model).tint(Theme.accent), size: size, to: file("page-memories"))
             Snapshot.capture(SettingsPage(model: model).tint(Theme.accent), size: size, to: file("page-settings"))
             await pause(0.5)
             Snapshot.captureWindows(to: folder, prefix: "desktop")
-            if let pet = model.data.pets.first {
-                openChat(pet.id)
-                await model.send("My name is Sunny", to: pet.id)
-                await model.send("How are you?", to: pet.id)
-                await pause(1)
-                Snapshot.captureWindows(to: folder, prefix: "chat")
-            }
             NSApp.terminate(nil)
         }
     }
@@ -93,10 +92,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         home.show()
         return true
-    }
-
-    private func openChat(_ petID: UUID) {
-        chat.open(for: petID, beside: petWindows.frame(of: petID))
     }
 
     // MARK: Menus
@@ -116,13 +111,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.model.setQuietForAnHour(!quiet)
         })
 
-        if !model.data.pets.isEmpty {
-            menu.addItem(.separator())
-            for pet in model.data.pets {
-                let id = pet.id
-                menu.addItem(ActionMenuItem("Chat with \(pet.name)", symbol: "bubble.left") { [weak self] in self?.openChat(id) })
-            }
-        }
         menu.addItem(.separator())
         menu.addItem(ActionMenuItem("Adopt a Pet…", symbol: "heart") { [weak self] in self?.home.show(section: .adopt) })
         menu.addItem(ActionMenuItem("Settings…", symbol: "gearshape", key: ",") { [weak self] in self?.home.show(section: .settings) })
@@ -133,7 +121,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func petMenu(for petID: UUID) -> NSMenu {
         let menu = NSMenu()
         guard let pet = model.pet(petID) else { return menu }
-        menu.addItem(ActionMenuItem("Chat with \(pet.name)", symbol: "bubble.left") { [weak self] in self?.openChat(petID) })
+        let tricks = NSMenu()
+        for trick in model.tricks(for: pet) {
+            tricks.addItem(ActionMenuItem(trick.trickName) { [weak self] in self?.model.perform(trick, by: petID) })
+        }
+        let trickItem = NSMenuItem(title: "Tricks", action: nil, keyEquivalent: "")
+        trickItem.image = NSImage(systemSymbolName: "tennisball", accessibilityDescription: nil)
+        trickItem.submenu = tricks
+        menu.addItem(trickItem)
         menu.addItem(ActionMenuItem(model.isNapping(petID) ? "Wake Up" : "Take a Nap", symbol: "moon.zzz") { [weak self] in
             self?.model.toggleNap(petID)
         })

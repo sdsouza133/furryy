@@ -9,7 +9,7 @@ let package = Package(
         .library(name: "FurryyCore", targets: ["FurryyCore"]),
     ],
     targets: [
-        // Pure logic: models, pet brain, reminders, chat engines, storage. No UI imports.
+        // Pure logic: models, pet brain, tricks, reminders, storage. No UI imports.
         .target(
             name: "FurryyCore",
             swiftSettings: [.swiftLanguageMode(.v5)]

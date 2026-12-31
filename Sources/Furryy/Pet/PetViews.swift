@@ -51,6 +51,8 @@ struct LivePetView: View {
     let activity: PetActivity
     var photo: NSImage?
     var pack: PetPack?
+    /// Turned to face right. Clips and drawings face left by default.
+    var mirrored = false
 
     @State private var activityStart = Date()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -70,7 +72,7 @@ struct LivePetView: View {
                             PetPainter.drawBackdrop(&context, size: size, pose: PetPose())
                         }
                     }
-                    ClipPlayerView(pack: pack, activity: activity, still: reduceMotion)
+                    ClipPlayerView(pack: pack, activity: activity, still: reduceMotion, mirrored: mirrored)
                     Canvas { context, size in
                         var effects = pose
                         effects.laptop = false // the clip has its own

@@ -3,6 +3,27 @@ import Foundation
 /// What a pet is doing right now. Drives the animation.
 public enum PetActivity: String, Sendable, CaseIterable {
     case idle, typing, napping, petted, greeting, held
+    case running, rolling, playing, spinning, bowing
+
+    /// Things a pet does for fun, by itself or when asked.
+    public static let tricks: [PetActivity] = [.running, .playing, .rolling, .spinning, .bowing]
+
+    public var isTrick: Bool { Self.tricks.contains(self) }
+
+    /// How a trick is written in a menu.
+    public var trickName: String {
+        switch self {
+        case .running: "Run Around"
+        case .playing: "Play Ball"
+        case .rolling: "Roll Over"
+        case .spinning: "Chase Your Tail"
+        case .bowing: "Play Bow"
+        default: displayName.capitalized
+        }
+    }
+
+    /// Seconds a trick lasts. A run lasts as long as the path the app gives it.
+    public var trickDuration: TimeInterval { self == .bowing ? 4.9 : 5.9 }
 
     public var displayName: String {
         switch self {
@@ -12,6 +33,11 @@ public enum PetActivity: String, Sendable, CaseIterable {
         case .petted: "being petted"
         case .greeting: "saying hello"
         case .held: "being carried"
+        case .running: "running around"
+        case .rolling: "rolling over"
+        case .playing: "playing ball"
+        case .spinning: "chasing a tail"
+        case .bowing: "asking to play"
         }
     }
 }
@@ -34,6 +60,8 @@ public enum BrainEvent: Equatable, Sendable {
     case welcomeBack(away: TimeInterval)
     /// A good moment for an unprompted line.
     case chatter
+    /// A good moment for a trick.
+    case trickTime
 }
 
 /// A small state machine that decides what one pet does. Pure and deterministic:
@@ -47,6 +75,8 @@ public struct PetBrain: Sendable {
         public var greetingDuration: TimeInterval = 3
         public var reactToTyping = true
         public var chatterMeanInterval: TimeInterval?
+        /// Average seconds between tricks the pet does by itself, or nil for never.
+        public var trickMeanInterval: TimeInterval?
 
         public init() {}
     }
@@ -56,6 +86,7 @@ public struct PetBrain: Sendable {
     private var transientUntil: Date?
     private var awayPeak: TimeInterval = 0
     private var nextChatter: Date?
+    private var nextTrick: Date?
     private var forcedNap = false
 
     public init(config: Config = Config()) {
@@ -75,6 +106,21 @@ public struct PetBrain: Sendable {
         forcedNap = false
         activity = .greeting
         transientUntil = now.addingTimeInterval(config.greetingDuration)
+    }
+
+    /// Does a trick once, then goes back to normal.
+    public mutating func perform(_ trick: PetActivity, now: Date, duration: TimeInterval? = nil) {
+        guard activity != .held, trick.isTrick else { return }
+        forcedNap = false
+        activity = trick
+        transientUntil = now.addingTimeInterval(duration ?? trick.trickDuration)
+    }
+
+    /// Ends a trick early.
+    public mutating func stopTrick() {
+        guard activity.isTrick else { return }
+        activity = .idle
+        transientUntil = nil
     }
 
     /// The human picked the pet up to move it.
@@ -132,19 +178,24 @@ public struct PetBrain: Sendable {
             events.append(.activityChanged(activity))
         }
 
-        if let mean = config.chatterMeanInterval {
-            if let due = nextChatter {
-                if now >= due {
-                    if activity == .idle { events.append(.chatter) }
-                    nextChatter = now.addingTimeInterval(mean * (0.5 + random()))
-                }
-            } else {
-                nextChatter = now.addingTimeInterval(mean * (0.5 + random()))
-            }
-        } else {
-            nextChatter = nil
+        if Self.isDue(&nextChatter, mean: config.chatterMeanInterval, now: now, random: random), activity == .idle {
+            events.append(.chatter)
+        }
+        if Self.isDue(&nextTrick, mean: config.trickMeanInterval, now: now, random: random), activity == .idle {
+            events.append(.trickTime)
         }
 
         return events
+    }
+
+    /// True when a repeating moment has come. Plans the next one, 0.5 to 1.5 times the mean away.
+    private static func isDue(_ next: inout Date?, mean: TimeInterval?, now: Date, random: () -> Double) -> Bool {
+        guard let mean else {
+            next = nil
+            return false
+        }
+        let due = next.map { now >= $0 } ?? false
+        if next == nil || due { next = now.addingTimeInterval(mean * (0.5 + random())) }
+        return due
     }
 }

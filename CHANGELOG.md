@@ -12,8 +12,7 @@ This project follows [Semantic Versioning](https://semver.org).
 - Pet packs: pets with their own see-through video loops for every activity, built into the app or dropped in the data folder.
 - `make gift`: a disk image for another Mac, with the pet already home on first open. Runs on Apple chip and Intel.
 - Reactions to typing, idle time, coming back, petting and being carried.
-- Chat with a built-in offline brain, or with Claude using your own key.
-- A shared memory book you can read and delete from.
+- Tricks: running across the screen, playing ball, rolling over, tail chasing and a play bow. Double-click, throw the pet, use its menu, or wait.
 - Care reminders with Done and Snooze.
 - Quiet hours, quiet for an hour, and hiding during full-screen apps.
 - Menu bar item and an option to open at login.

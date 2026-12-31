@@ -27,10 +27,12 @@ private final class FirstClickHostingView<Content: View>: NSHostingView<Content>
 }
 
 /// Sits over the pet and handles the mouse: drag to move, click or stroke to pet,
-/// double-click to chat, right-click for the menu.
+/// throw to make it run, double-click for a trick, right-click for the menu.
 final class PetInteractionView: NSView {
     var onStroke: () -> Void = {}
-    var onChat: () -> Void = {}
+    var onTrick: () -> Void = {}
+    var onPress: () -> Void = {}
+    var onThrow: () -> Void = {}
     var onPickUp: () -> Void = {}
     var onPutDown: () -> Void = {}
     var menuProvider: () -> NSMenu? = { nil }
@@ -38,6 +40,9 @@ final class PetInteractionView: NSView {
     private var mouseDownAt: NSPoint?
     private var windowOriginAtMouseDown: NSPoint = .zero
     private var dragging = false
+    /// Where the pointer was during the last moments of a drag, to tell a throw from a careful put-down.
+    private var trail: [(point: NSPoint, time: TimeInterval)] = []
+    private static let throwSpeed: CGFloat = 1300 // points per second
     private var lastMove: (point: NSPoint, time: TimeInterval)?
     private var strokeDistance: CGFloat = 0
     private var strokeCooldownUntil: TimeInterval = 0
@@ -54,6 +59,8 @@ final class PetInteractionView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        onPress()
+        trail = []
         mouseDownAt = NSEvent.mouseLocation
         windowOriginAtMouseDown = window?.frame.origin ?? .zero
         dragging = false
@@ -67,6 +74,7 @@ final class PetInteractionView: NSView {
             dragging = true
             onPickUp()
         }
+        trail = trail.filter { event.timestamp - $0.time < 0.12 } + [(now, event.timestamp)]
         if dragging {
             window.setFrameOrigin(NSPoint(x: windowOriginAtMouseDown.x + delta.x, y: windowOriginAtMouseDown.y + delta.y))
         }
@@ -76,8 +84,13 @@ final class PetInteractionView: NSView {
         defer { mouseDownAt = nil; dragging = false }
         if dragging {
             onPutDown()
+            if let first = trail.first, event.timestamp - first.time < 0.2 {
+                let end = NSEvent.mouseLocation
+                let time = max(0.02, event.timestamp - first.time)
+                if hypot(end.x - first.point.x, end.y - first.point.y) / time > Self.throwSpeed { onThrow() }
+            }
         } else if event.clickCount >= 2 {
-            onChat()
+            onTrick()
         } else {
             onStroke()
         }
@@ -130,7 +143,7 @@ struct PetStageView: View {
                         .transition(.scale(scale: 0.6, anchor: .bottom).combined(with: .opacity))
                         .id(bubble.id)
                 }
-                LivePetView(pet: pet, activity: model.activities[petID] ?? .idle, photo: model.photo(for: pet), pack: model.pack(for: pet))
+                LivePetView(pet: pet, activity: model.activities[petID] ?? .idle, photo: model.photo(for: pet), pack: model.pack(for: pet), mirrored: model.facingRight.contains(petID))
                     .frame(width: side, height: side)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -202,8 +215,10 @@ final class PetWindowController {
     let panel: NSPanel
     private let interaction = PetInteractionView()
     private unowned let model: AppModel
+    private var run: (path: RunPath, start: CFTimeInterval, y: CGFloat)?
+    private var runTimer: Timer?
 
-    init(pet: Pet, model: AppModel, menu: @escaping (UUID) -> NSMenu, openChat: @escaping (UUID) -> Void) {
+    init(pet: Pet, model: AppModel, menu: @escaping (UUID) -> NSMenu) {
         petID = pet.id
         self.model = model
         panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -225,7 +240,9 @@ final class PetWindowController {
 
         let id = pet.id
         interaction.onStroke = { [weak model] in model?.stroke(id) }
-        interaction.onChat = { openChat(id) }
+        interaction.onTrick = { [weak model] in model?.performRandomTrick(id) }
+        interaction.onThrow = { [weak model] in model?.perform(.running, by: id) }
+        interaction.onPress = { [weak self] in self?.stopRun(interrupted: true) }
         interaction.onPickUp = { [weak model] in model?.hold(id) }
         interaction.onPutDown = { [weak self, weak model] in
             guard let frame = self?.panel.frame else { return }
@@ -235,8 +252,54 @@ final class PetWindowController {
         layout(for: pet, index: 0)
     }
 
+    // MARK: Running
+
+    /// Dashes to the far side of the screen and back to where it was. Returns the seconds it takes.
+    func startRun() -> TimeInterval? {
+        guard run == nil, let screen = panel.screen ?? NSScreen.main else { return nil }
+        let half = interaction.frame.width / 2
+        let path = RunPath(
+            home: panel.frame.midX,
+            left: screen.visibleFrame.minX + half,
+            right: screen.visibleFrame.maxX - half,
+            speed: 420 * interaction.frame.width / 200)
+        guard let path else { return nil }
+        run = (path, CACurrentMediaTime(), panel.frame.minY)
+        model.turn(petID, right: path.position(at: 0).facingRight)
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.stepRun() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        runTimer = timer
+        return path.duration
+    }
+
+    private func stepRun() {
+        guard let run else { return }
+        let elapsed = CACurrentMediaTime() - run.start
+        let now = run.path.position(at: elapsed)
+        panel.setFrameOrigin(NSPoint(x: now.x - panel.frame.width / 2, y: run.y))
+        if model.facingRight.contains(petID) != now.facingRight { model.turn(petID, right: now.facingRight) }
+        if elapsed >= run.path.duration { stopRun(interrupted: false) }
+    }
+
+    private func stopRun(interrupted: Bool) {
+        guard run != nil else { return }
+        runTimer?.invalidate()
+        runTimer = nil
+        run = nil
+        model.runEnded(petID, stoppedAt: interrupted ? CGPoint(x: panel.frame.midX, y: panel.frame.minY) : nil)
+    }
+
+    func close() {
+        runTimer?.invalidate()
+        run = nil
+        panel.close()
+    }
+
     /// Sizes and places the window so the pet's feet sit on its saved spot.
     func layout(for pet: Pet, index: Int) {
+        guard run == nil else { return }
         let side = Self.petSide(for: pet)
         let width = max(side, Self.minWidth)
         let height = side + Self.bubbleRoom
@@ -266,13 +329,13 @@ final class PetWindowManager {
     private var controllers: [UUID: PetWindowController] = [:]
     private var subscriptions: Set<AnyCancellable> = []
     var menuProvider: (UUID) -> NSMenu = { _ in NSMenu() }
-    var openChat: (UUID) -> Void = { _ in }
 
     init(model: AppModel) {
         self.model = model
     }
 
     func start() {
+        model.startRun = { [weak self] id in self?.controllers[id]?.startRun() }
         model.$data
             .map(\.pets)
             .removeDuplicates()
@@ -294,7 +357,7 @@ final class PetWindowManager {
     private func sync(_ pets: [Pet]) {
         let ids = Set(pets.map(\.id))
         for (id, controller) in controllers where !ids.contains(id) {
-            controller.panel.close()
+            controller.close()
             controllers[id] = nil
         }
         for (index, pet) in pets.enumerated() {
@@ -303,8 +366,7 @@ final class PetWindowManager {
             } else {
                 let controller = PetWindowController(
                     pet: pet, model: model,
-                    menu: { [weak self] id in self?.menuProvider(id) ?? NSMenu() },
-                    openChat: { [weak self] id in self?.openChat(id) })
+                    menu: { [weak self] id in self?.menuProvider(id) ?? NSMenu() })
                 controller.layout(for: pet, index: index)
                 controllers[pet.id] = controller
                 if model.data.settings.petsVisible, !model.hiddenForFullScreen {

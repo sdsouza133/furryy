@@ -33,10 +33,17 @@ make_clip() {
     bottom=$(ffmpeg -nostdin -hide_banner -i "$src" -vf "$key,scale=$size:$size,format=yuva444p,alphaextract,bbox=min_val=128" -frames:v 1 -f null - 2>&1 | grep -o ' y2:[0-9]*' | head -1 | cut -d: -f2)
     y=$(( GROUND - bottom ))
   fi
+  # A paw or a ball that leaves the picture fades at the sides instead of being cut off.
   # The last frame repeats the first, so drop it to keep the loop smooth.
   local frames; frames=$(ffprobe -v error -select_streams v -show_entries stream=nb_frames -of csv=p=0 "$src")
   ffmpeg -nostdin -v error -y -f lavfi -i "color=black@0:s=${SIDE}x${SIDE}:r=24,format=rgba" -i "$src" \
-    -filter_complex "[1]$key,scale=$size:$size:flags=lanczos[p];[0][p]overlay=$x:$y:format=rgb:shortest=1,format=bgra" \
+    -filter_complex "
+      [1]$key,scale=$size:$size:flags=lanczos[pet];
+      [0][pet]overlay=$x:$y:format=rgb:shortest=1,format=rgba,split[full][copy];
+      color=black:s=${SIDE}x${SIDE}:r=24,format=gray,trim=end_frame=1,geq=lum='255*min(1\\,min(X\\,W-1-X)/18)',loop=-1:1[sides];
+      [copy]alphaextract,format=gray[alpha];
+      [alpha][sides]blend=all_mode=multiply:shortest=1[soft];
+      [full][soft]alphamerge,format=bgra" \
     -frames:v $((frames - 1)) -an -c:v hevc_videotoolbox -q:v 70 -alpha_quality 0.9 -tag:v hvc1 "$OUT/$name.mov"
   if [ "$name" = idle ]; then
     ffmpeg -nostdin -v error -y -i "$src" -vf "$key,scale=$SIDE:$SIDE:flags=lanczos" -frames:v 1 "$OUT/poster.png"

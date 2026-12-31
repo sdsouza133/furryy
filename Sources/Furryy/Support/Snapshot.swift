@@ -88,7 +88,14 @@ enum Snapshot {
             guard let image = clip.currentFrame() else { continue }
             var frame = clip.convert(clip.bounds, to: root)
             if root.isFlipped { frame.origin.y = root.bounds.height - frame.maxY }
-            NSGraphicsContext.current?.cgContext.draw(image, in: frame)
+            guard let context = NSGraphicsContext.current?.cgContext else { continue }
+            context.saveGState()
+            if clip.isMirrored {
+                context.translateBy(x: frame.midX * 2, y: 0)
+                context.scaleBy(x: -1, y: 1)
+            }
+            context.draw(image, in: frame)
+            context.restoreGState()
         }
     }
 

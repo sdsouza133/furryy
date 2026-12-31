@@ -19,7 +19,8 @@ cat > "$STAGE/Read me first.txt" <<TXT
 
 $NAME will be waiting on your desktop.
 
-Drag to carry. Click or stroke to pet. Right-click for a nap or a new size.
+Click or stroke to pet. Double-click for a surprise trick. Drag to carry.
+Throw (drag and let go fast) for zoomies. Right-click for all the tricks, a nap, or a new size.
 To have $NAME there every day: paw in the menu bar > Settings > Open Furryy when I log in.
 
 Needs macOS 14 or later.

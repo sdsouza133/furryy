@@ -6,12 +6,10 @@ import SwiftUI
 @MainActor
 final class HomeWindowController: NSObject, NSWindowDelegate {
     private let model: AppModel
-    private let openChat: (UUID) -> Void
     private var window: NSWindow?
 
-    init(model: AppModel, openChat: @escaping (UUID) -> Void) {
+    init(model: AppModel) {
         self.model = model
-        self.openChat = openChat
     }
 
     func show(section: HomeSection? = nil) {
@@ -27,7 +25,7 @@ final class HomeWindowController: NSObject, NSWindowDelegate {
             window.minSize = NSSize(width: 780, height: 520)
             window.isReleasedWhenClosed = false
             window.delegate = self
-            window.contentViewController = NSHostingController(rootView: HomeView(model: model, openChat: openChat))
+            window.contentViewController = NSHostingController(rootView: HomeView(model: model))
             window.setContentSize(NSSize(width: 900, height: 620))
             window.center()
             window.setFrameAutosaveName("FurryyHome")
@@ -46,7 +44,6 @@ final class HomeWindowController: NSObject, NSWindowDelegate {
 
 struct HomeView: View {
     @ObservedObject var model: AppModel
-    var openChat: (UUID) -> Void
 
     var body: some View {
         NavigationSplitView {
@@ -58,10 +55,9 @@ struct HomeView: View {
         } detail: {
             Group {
                 switch model.homeSection {
-                case .pets: PetsPage(model: model, openChat: openChat)
+                case .pets: PetsPage(model: model)
                 case .adopt: AdoptPage(model: model)
                 case .reminders: RemindersPage(model: model)
-                case .memories: MemoriesPage(model: model)
                 case .settings: SettingsPage(model: model)
                 }
             }
@@ -112,7 +108,6 @@ struct PageHeader: View {
 
 struct PetsPage: View {
     @ObservedObject var model: AppModel
-    var openChat: (UUID) -> Void
 
     var body: some View {
         if model.data.pets.isEmpty {
@@ -128,12 +123,12 @@ struct PetsPage: View {
             PageScroll {
                 PageHeader(
                     title: "My Pets",
-                    subtitle: "They live on your desktop. Drag one to move it, click or stroke it to pet it, double-click to chat.")
+                    subtitle: "They live on your desktop. Drag one to move it, click or stroke it to pet it, double-click for a trick, or throw it for a run.")
                 Toggle("Show pets on the desktop", isOn: $model.data.settings.petsVisible)
                     .toggleStyle(.switch)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 260, maximum: 400), spacing: 16)], spacing: 16) {
                     ForEach(model.data.pets) { pet in
-                        PetCard(model: model, pet: pet, openChat: openChat)
+                        PetCard(model: model, pet: pet)
                     }
                 }
             }
@@ -144,7 +139,6 @@ struct PetsPage: View {
 private struct PetCard: View {
     @ObservedObject var model: AppModel
     let pet: Pet
-    var openChat: (UUID) -> Void
 
     @State private var confirmingGoodbye = false
     @Environment(\.colorScheme) private var scheme
@@ -180,9 +174,9 @@ private struct PetCard: View {
 
             HStack {
                 Button {
-                    openChat(pet.id)
+                    model.performRandomTrick(pet.id)
                 } label: {
-                    Label("Chat", systemImage: "bubble.left.fill")
+                    Label("Do a Trick", systemImage: "tennisball.fill")
                 }
                 .buttonStyle(.borderedProminent)
 
@@ -191,8 +185,6 @@ private struct PetCard: View {
                 Spacer()
 
                 Menu {
-                    Button("Clear Chat History") { model.clearChat(pet.id) }
-                    Divider()
                     Button("Say Goodbye…", role: .destructive) { confirmingGoodbye = true }
                 } label: {
                     Image(systemName: "ellipsis.circle")
@@ -207,7 +199,9 @@ private struct PetCard: View {
         .confirmationDialog("Say goodbye to \(pet.name)?", isPresented: $confirmingGoodbye) {
             Button("Say Goodbye", role: .destructive) { model.sendAway(pet.id) }
         } message: {
-            Text("\(pet.name) and your chat history with them will be removed. This can't be undone.")
+            Text(pet.photoFile == nil
+                ? "\(pet.name) will leave your desktop. You can adopt again at any time."
+                : "\(pet.name) will leave your desktop, and the cut-out photo will be removed from Furryy.")
         }
     }
 

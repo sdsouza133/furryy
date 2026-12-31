@@ -12,7 +12,7 @@ struct Bubble: Identifiable, Equatable {
 }
 
 enum HomeSection: String, CaseIterable, Identifiable {
-    case pets, adopt, reminders, memories, settings
+    case pets, adopt, reminders, settings
 
     var id: String { rawValue }
 
@@ -21,7 +21,6 @@ enum HomeSection: String, CaseIterable, Identifiable {
         case .pets: "My Pets"
         case .adopt: "Adopt"
         case .reminders: "Reminders"
-        case .memories: "Memories"
         case .settings: "Settings"
         }
     }
@@ -31,7 +30,6 @@ enum HomeSection: String, CaseIterable, Identifiable {
         case .pets: "pawprint.fill"
         case .adopt: "heart.fill"
         case .reminders: "bell.fill"
-        case .memories: "brain.head.profile"
         case .settings: "gearshape.fill"
         }
     }
@@ -43,12 +41,13 @@ enum HomeSection: String, CaseIterable, Identifiable {
 final class AppModel: ObservableObject {
     @Published var data: AppData { didSet { if data != oldValue { scheduleSave() } } }
     @Published var homeSection: HomeSection = .pets
-    @Published var chatNotice: String?
     @Published private(set) var activities: [UUID: PetActivity] = [:]
     @Published private(set) var bubbles: [UUID: Bubble] = [:]
-    @Published private(set) var thinking: Set<UUID> = []
     @Published private(set) var hiddenForFullScreen = false
-    @Published private(set) var hasAPIKey = false
+    /// Pets turned to face right while they run.
+    @Published private(set) var facingRight: Set<UUID> = []
+    /// Moves a pet's window along a run and returns how long it takes. Set by the window manager.
+    var startRun: (UUID) -> TimeInterval? = { _ in nil }
 
     let store: DataStore
     /// Pets with their own animations: built into the app, or dropped in the data folder.
@@ -56,7 +55,6 @@ final class AppModel: ObservableObject {
     private var brains: [UUID: PetBrain] = [:]
     private var photos: [UUID: NSImage] = [:]
     private var announcedReminders: Set<UUID> = []
-    private var apiKey: String?
     private var timer: Timer?
     private var saveTask: Task<Void, Never>?
     private var tickCount = 0
@@ -70,8 +68,6 @@ final class AppModel: ObservableObject {
             Bundle.main.resourceURL?.appendingPathComponent("Packs", isDirectory: true),
         ].compactMap { $0 })
         data = store.load()
-        // Reading the Keychain can show a system prompt, so only do it when Claude is on.
-        if data.settings.useClaude { loadAPIKey() }
     }
 
     // MARK: Lifecycle
@@ -120,6 +116,7 @@ final class AppModel: ObservableObject {
             var brain = brains[pet.id] ?? PetBrain()
             brain.config.reactToTyping = settings.reactToTyping
             brain.config.chatterMeanInterval = quiet ? nil : settings.chattiness.meanInterval
+            brain.config.trickMeanInterval = settings.tricksByThemselves && !quiet && !Self.reduceMotion ? 180 : nil
             let events = brain.tick(now: now, input: input)
             brains[pet.id] = brain
             let activity = pinnedActivity ?? brain.activity
@@ -139,6 +136,8 @@ final class AppModel: ObservableObject {
                     } else {
                         say(.chatter(hour: Calendar.current.component(.hour, from: now)), pet: pet)
                     }
+                case .trickTime:
+                    if let trick = tricks(for: pet).randomElement() { perform(trick, by: pet.id) }
                 case .activityChanged:
                     break
                 }
@@ -162,7 +161,7 @@ final class AppModel: ObservableObject {
     }
 
     private func announceDueReminders(now: Date) {
-        // Reminders were asked for, so they ignore "how chatty", but still respect quiet time.
+        // Reminders were asked for, so they ignore "how talkative", but still respect quiet time.
         let settings = data.settings
         let resting = settings.quietHours.contains(now) || (settings.quietUntil.map { now < $0 } ?? false)
         guard petsOnScreen, !resting else { return }
@@ -245,7 +244,6 @@ final class AppModel: ObservableObject {
         guard let pet = pet(petID) else { return }
         if let file = pet.photoFile { store.deletePhoto(named: file) }
         data.pets.removeAll { $0.id == petID }
-        data.chats[petID.uuidString] = nil
         brains[petID] = nil
         photos[petID] = nil
         activities[petID] = nil
@@ -259,11 +257,55 @@ final class AppModel: ObservableObject {
     }
 
     func stroke(_ petID: UUID) {
-        guard let pet = pet(petID) else { return }
+        // Running under a resting pointer is not being stroked. A click ends the run first.
+        guard let pet = pet(petID), activities[petID] != .running else { return }
         let wasNapping = brains[petID]?.activity == .napping
         brains[petID, default: PetBrain()].pet(now: Date())
         activities[petID] = .petted
         say(wasNapping ? .wokenUp : .petted, pet: pet)
+    }
+
+    // MARK: Tricks
+
+    private static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    /// Drawn and photo pets can run. Packs do whatever they have clips for.
+    func tricks(for pet: Pet) -> [PetActivity] {
+        pack(for: pet)?.tricks ?? [.running]
+    }
+
+    func performRandomTrick(_ petID: UUID) {
+        guard let pet = pet(petID), let trick = tricks(for: pet).randomElement() else { return }
+        perform(trick, by: petID)
+    }
+
+    func perform(_ trick: PetActivity, by petID: UUID) {
+        guard let pet = pet(petID), activities[petID] != .held, activities[petID] != .running else { return }
+        var duration: TimeInterval?
+        if trick == .running {
+            guard let run = startRun(petID) else { return }
+            duration = run
+        }
+        brains[petID, default: PetBrain()].perform(trick, now: Date(), duration: duration)
+        activities[petID] = trick
+        if !data.settings.isQuiet(at: Date()) { say(.trick(trick), pet: pet) }
+    }
+
+    func turn(_ petID: UUID, right: Bool) {
+        if right { facingRight.insert(petID) } else { facingRight.remove(petID) }
+    }
+
+    /// The run is over: finished, or interrupted by a click at this spot.
+    func runEnded(_ petID: UUID, stoppedAt anchor: CGPoint?) {
+        facingRight.remove(petID)
+        brains[petID]?.stopTrick()
+        activities[petID] = brains[petID]?.activity ?? .idle
+        if let anchor {
+            update(petID) {
+                $0.anchorX = anchor.x
+                $0.anchorY = anchor.y
+            }
+        }
     }
 
     func hold(_ petID: UUID) {
@@ -324,79 +366,5 @@ final class AppModel: ObservableObject {
         for (petID, bubble) in bubbles where bubble.reminderID == id {
             bubbles[petID] = nil
         }
-    }
-
-    // MARK: Memories
-
-    func remember(_ text: String) {
-        MemoryBook.add(text, to: &data.memories)
-    }
-
-    // MARK: Chat
-
-    func messages(for petID: UUID) -> [ChatMessage] {
-        data.chats[petID.uuidString] ?? []
-    }
-
-    func send(_ text: String, to petID: UUID) async {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let pet = pet(petID), !thinking.contains(petID) else { return }
-        let key = petID.uuidString
-        let history = data.chats[key] ?? []
-        data.chats[key, default: []].append(ChatMessage(role: .user, text: trimmed))
-        chatNotice = nil
-        thinking.insert(petID)
-        defer { thinking.remove(petID) }
-
-        let context = ChatContext(pet: pet, memories: data.memories.map(\.text), history: history)
-        let local = LocalChatEngine()
-        var reply: ChatReply
-        if data.settings.useClaude, let apiKey {
-            do {
-                reply = try await ClaudeChatEngine(apiKey: apiKey, model: data.settings.claudeModel)
-                    .reply(to: trimmed, context: context)
-            } catch {
-                chatNotice = "\(error.localizedDescription) \(pet.name) answered with the built-in brain instead."
-                reply = local.answer(trimmed, context: context)
-            }
-        } else {
-            reply = local.answer(trimmed, context: context)
-        }
-
-        // The pet may have been sent away while we waited.
-        guard self.pet(petID) != nil else { return }
-        var thread = data.chats[key] ?? []
-        thread.append(ChatMessage(role: .pet, text: reply.text))
-        data.chats[key] = Array(thread.suffix(AppData.chatHistoryLimit))
-        for fact in reply.newMemories { remember(fact) }
-    }
-
-    func clearChat(_ petID: UUID) {
-        data.chats[petID.uuidString] = nil
-    }
-
-    // MARK: Claude key
-
-    func loadAPIKey() {
-        apiKey = Keychain.readAPIKey()
-        hasAPIKey = apiKey != nil
-    }
-
-    func saveAPIKey(_ key: String) -> Bool {
-        guard Keychain.saveAPIKey(key) else { return false }
-        apiKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        hasAPIKey = true
-        return true
-    }
-
-    func removeAPIKey() {
-        Keychain.deleteAPIKey()
-        apiKey = nil
-        hasAPIKey = false
-        data.settings.useClaude = false
-    }
-
-    var usingClaude: Bool {
-        data.settings.useClaude && hasAPIKey
     }
 }

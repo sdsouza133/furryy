@@ -10,6 +10,7 @@ public enum SpeechKind: Equatable, Sendable {
     case reminder(title: String)
     case reminderDone
     case wokenUp
+    case trick(PetActivity)
 }
 
 /// The lines pets say by themselves. Short, warm, never nagging.
@@ -80,6 +81,15 @@ public enum Phrasebook {
             return ["Nicely done.", "Good. I'm proud of you.", "\(sound)! All sorted."]
         case .wokenUp:
             return ["Mm? I'm up, I'm up.", "\(sound)... was I asleep?"]
+        case .trick(let trick):
+            switch trick {
+            case .running: return ["Zoomies!", "Catch me!", "Wheee!"]
+            case .playing: return ["Ball! Ball! BALL!", "Mine. My ball.", "Throw it again!"]
+            case .rolling: return ["Belly rub, please?", "Tummy time."]
+            case .spinning: return ["Who keeps following me?", "Almost got it!"]
+            case .bowing: return ["Play with me!", "\(sound)! \(sound)! Let's play!"]
+            default: return ["\(sound)!"]
+            }
         }
     }
 }

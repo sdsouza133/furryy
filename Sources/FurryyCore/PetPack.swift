@@ -50,6 +50,11 @@ public struct PetPack: Identifiable, Equatable, Sendable {
         return FileManager.default.fileExists(atPath: url.path) ? url : Self.clip(.idle, in: folder)
     }
 
+    /// The tricks this pack has clips for.
+    public var tricks: [PetActivity] {
+        PetActivity.tricks.filter { FileManager.default.fileExists(atPath: Self.clip($0, in: folder).path) }
+    }
+
     public func makePet() -> Pet {
         var pet = Pet(
             name: manifest.name, species: manifest.species,

@@ -93,35 +93,6 @@ public struct Pet: Codable, Identifiable, Equatable, Sendable {
     public static let scaleRange: ClosedRange<Double> = 0.6...1.6
 }
 
-/// Something the pet remembers about its human.
-public struct Memory: Codable, Identifiable, Equatable, Sendable {
-    public var id: UUID
-    public var text: String
-    public var createdAt: Date
-
-    public init(id: UUID = UUID(), text: String, createdAt: Date = Date()) {
-        self.id = id
-        self.text = text
-        self.createdAt = createdAt
-    }
-}
-
-public struct ChatMessage: Codable, Identifiable, Equatable, Sendable {
-    public enum Role: String, Codable, Sendable { case user, pet }
-
-    public var id: UUID
-    public var role: Role
-    public var text: String
-    public var date: Date
-
-    public init(id: UUID = UUID(), role: Role, text: String, date: Date = Date()) {
-        self.id = id
-        self.role = role
-        self.text = text
-        self.date = date
-    }
-}
-
 /// How often a pet speaks up by itself.
 public enum Chattiness: String, Codable, CaseIterable, Sendable {
     case silent, calm, chatty
@@ -146,8 +117,7 @@ public struct Settings: Codable, Equatable, Sendable {
     public var hideInFullScreen = true
     public var reactToTyping = true
     public var petsVisible = true
-    public var useClaude = false
-    public var claudeModel = ClaudeChatEngine.defaultModel
+    public var tricksByThemselves = true
 
     public init() {}
 
@@ -161,8 +131,7 @@ public struct Settings: Codable, Equatable, Sendable {
         hideInFullScreen = try c.decodeIfPresent(Bool.self, forKey: .hideInFullScreen) ?? d.hideInFullScreen
         reactToTyping = try c.decodeIfPresent(Bool.self, forKey: .reactToTyping) ?? d.reactToTyping
         petsVisible = try c.decodeIfPresent(Bool.self, forKey: .petsVisible) ?? d.petsVisible
-        useClaude = try c.decodeIfPresent(Bool.self, forKey: .useClaude) ?? d.useClaude
-        claudeModel = try c.decodeIfPresent(String.self, forKey: .claudeModel) ?? d.claudeModel
+        tricksByThemselves = try c.decodeIfPresent(Bool.self, forKey: .tricksByThemselves) ?? d.tricksByThemselves
     }
 
     /// True when pets should not speak unprompted right now.
@@ -175,13 +144,8 @@ public struct Settings: Codable, Equatable, Sendable {
 
 /// Everything the app saves to disk.
 public struct AppData: Codable, Equatable, Sendable {
-    public static let memoryLimit = 500
-    public static let chatHistoryLimit = 200
 
     public var pets: [Pet] = []
-    public var memories: [Memory] = []
-    /// Chat history per pet, keyed by the pet's id string.
-    public var chats: [String: [ChatMessage]] = [:]
     public var reminders: [Reminder] = []
     public var settings = Settings()
     public var hasOnboarded = false
@@ -191,8 +155,6 @@ public struct AppData: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         pets = try c.decodeIfPresent([Pet].self, forKey: .pets) ?? []
-        memories = try c.decodeIfPresent([Memory].self, forKey: .memories) ?? []
-        chats = try c.decodeIfPresent([String: [ChatMessage]].self, forKey: .chats) ?? [:]
         reminders = try c.decodeIfPresent([Reminder].self, forKey: .reminders) ?? []
         settings = try c.decodeIfPresent(Settings.self, forKey: .settings) ?? Settings()
         hasOnboarded = try c.decodeIfPresent(Bool.self, forKey: .hasOnboarded) ?? false

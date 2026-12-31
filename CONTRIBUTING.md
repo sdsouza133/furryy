@@ -15,7 +15,7 @@
 - Time and randomness are passed in, never read inside the logic, so tests give the same result every run.
 - Colours, fonts and spacing come from `Theme`. Follow Apple's Human Interface Guidelines: system materials, SF Rounded, SF Symbols, and respect Reduce Motion.
 - Text the user reads is short, plain and kind.
-- Never log or save what the user types outside the chat they wrote it in. Never add analytics.
+- Never read, log or save what the user types. Never add analytics or network calls.
 
 ## Checking how it looks
 

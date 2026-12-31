@@ -7,15 +7,16 @@ struct ClipPlayerView: NSViewRepresentable {
     let pack: PetPack
     let activity: PetActivity
     var still = false
+    var mirrored = false
 
     func makeNSView(context: Context) -> ClipPlayerNSView {
         let view = ClipPlayerNSView()
-        view.show(pack.clipURL(for: activity), still: still)
+        view.show(pack.clipURL(for: activity), still: still, mirrored: mirrored)
         return view
     }
 
     func updateNSView(_ view: ClipPlayerNSView, context: Context) {
-        view.show(pack.clipURL(for: activity), still: still)
+        view.show(pack.clipURL(for: activity), still: still, mirrored: mirrored)
     }
 
     static func dismantleNSView(_ view: ClipPlayerNSView, coordinator: ()) {
@@ -67,7 +68,7 @@ final class ClipPlayerNSView: NSView {
         super.layout()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        clips.values.forEach { $0.layer.frame = bounds }
+        clips.values.forEach(place)
         CATransaction.commit()
     }
 
@@ -85,8 +86,21 @@ final class ClipPlayerNSView: NSView {
         updatePlayback()
     }
 
-    func show(_ url: URL, still: Bool) {
+    /// Fits a clip to the view without touching its left-right flip.
+    private func place(_ clip: Clip) {
+        clip.layer.bounds = CGRect(origin: .zero, size: bounds.size)
+        clip.layer.position = CGPoint(x: bounds.midX, y: bounds.midY)
+    }
+
+    func show(_ url: URL, still: Bool, mirrored: Bool = false) {
         self.still = still
+        defer {
+            // Only the clip on show turns round, at once, with no in-between.
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            clips[url]?.layer.setAffineTransform(CGAffineTransform(scaleX: mirrored ? -1 : 1, y: 1))
+            CATransaction.commit()
+        }
         guard url != current else { return updatePlayback() }
         let previous = current
         current = url
@@ -106,6 +120,10 @@ final class ClipPlayerNSView: NSView {
         }
     }
 
+    var isMirrored: Bool {
+        current.flatMap { clips[$0] }.map { $0.layer.affineTransform().a < 0 } ?? false
+    }
+
     /// The frame this clip has reached, for the developer snapshots. Decoded from the file,
     /// because the layer gives no picture while the screen is locked.
     func currentFrame() -> CGImage? {
@@ -123,7 +141,7 @@ final class ClipPlayerNSView: NSView {
 
     private func makeClip(_ url: URL) -> Clip {
         let clip = Clip(url: url)
-        clip.layer.frame = bounds
+        place(clip)
         layer?.addSublayer(clip.layer)
         clips[url] = clip
         return clip
