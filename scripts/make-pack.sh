@@ -1,5 +1,5 @@
 #!/bin/bash
-# Turns green-screen loops into a Furryy pet pack.
+# Turns green-screen (or blue-screen, for anything with leaves) loops into a Furryy pet pack.
 #
 #   scripts/make-pack.sh <loops folder> <pack folder>
 #
@@ -22,17 +22,23 @@ make_clip() {
   local name="$1" src="$IN/$1.mp4"
   local scale_var="SCALE_$name"; local scale="${!scale_var:-1}"
   local speed_var="SPEED_$name"; local rate; rate=$(awk "BEGIN{print 24*${!speed_var:-1}}")
-  local key_var="KEY_$name"; local reach="${!key_var:-0.09}"
+  local key_var="KEY_$name"; local reach="${!key_var:-}"
   # Key on the green this clip really has, read from its top-left corner.
   local green
   green=$(ffmpeg -nostdin -v error -ss 1 -i "$src" -vf "crop=40:40:20:20,scale=1:1,format=rgb24" -frames:v 1 -f rawvideo - | xxd -p)
-  local key="format=yuv444p,chromakey=0x$green:$reach:$reach,despill=type=green:mix=0.6:expand=0.1,format=rgba"
+  # The filter tones down green unless it is told which channel to tone down.
+  local screen=green tone="green=-1:blue=0" usual=0.09
+  if [ $((16#${green:4:2})) -gt $((16#${green:2:2})) ]; then screen=blue tone="green=-0.28:blue=-1" usual=0.13; fi
+  reach="${reach:-$usual}"
+  local key="format=yuv444p,chromakey=0x$green:$reach:$reach,despill=type=$screen:mix=0.6:expand=0.1:$tone,format=rgba"
   local size; size=$(awk "BEGIN{print int($SIDE*$scale/2)*2}")
   local x=$(( (SIDE - size) / 2 )) y=$(( SIDE - size ))
   if [ "$name" != held ]; then
-    # Stand every pose on the same ground line.
-    local bottom
-    bottom=$(ffmpeg -nostdin -hide_banner -i "$src" -vf "$key,scale=$size:$size,format=yuva444p,alphaextract,bbox=min_val=128" -frames:v 1 -f null - 2>&1 | grep -o ' y2:[0-9]*' | head -1 | cut -d: -f2)
+    # Stand every pose on the same ground line. A running pet touches the ground only now and
+    # then, so look at a whole stride for its lowest paw.
+    local bottom look=1
+    case "$name" in running|fetching) look=40 ;; esac
+    bottom=$(ffmpeg -nostdin -hide_banner -i "$src" -vf "$key,scale=$size:$size,format=yuva444p,alphaextract,bbox=min_val=128" -frames:v "$look" -an -f null - 2>&1 | grep -o ' y2:[0-9]*' | cut -d: -f2 | sort -n | tail -1)
     y=$(( GROUND - bottom ))
   fi
   # A paw or a ball that leaves the picture fades at the sides instead of being cut off.
@@ -53,8 +59,11 @@ make_clip() {
   echo "made $name.mov (scale $scale, y $y)"
 }
 
-pids=()
-for src in "$IN"/*.mp4; do make_clip "$(basename "$src" .mp4)" & pids+=($!); done
-failed=0
+# Four at a time: the hardware encoder turns away more than a handful of jobs at once.
+failed=0 pids=()
+for src in "$IN"/*.mp4; do
+  make_clip "$(basename "$src" .mp4)" & pids+=($!)
+  if [ "${#pids[@]}" -ge 4 ]; then wait "${pids[0]}" || failed=1; pids=("${pids[@]:1}"); fi
+done
 for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
 [ "$failed" = 0 ] || { echo "A clip could not be made." >&2; exit 1; }

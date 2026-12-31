@@ -109,6 +109,22 @@ public enum Chattiness: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// How often a pet does tricks by itself.
+public enum TrickPace: String, Codable, CaseIterable, Sendable {
+    case never, sometimes, often
+
+    public var displayName: String { rawValue.capitalized }
+
+    /// Average seconds between tricks, or nil for never.
+    public var meanInterval: TimeInterval? {
+        switch self {
+        case .never: nil
+        case .sometimes: 90
+        case .often: 40
+        }
+    }
+}
+
 public struct Settings: Codable, Equatable, Sendable {
     public var chattiness: Chattiness = .calm
     public var quietHours = QuietHours()
@@ -117,7 +133,7 @@ public struct Settings: Codable, Equatable, Sendable {
     public var hideInFullScreen = true
     public var reactToTyping = true
     public var petsVisible = true
-    public var tricksByThemselves = true
+    public var trickPace: TrickPace = .sometimes
 
     public init() {}
 
@@ -131,12 +147,16 @@ public struct Settings: Codable, Equatable, Sendable {
         hideInFullScreen = try c.decodeIfPresent(Bool.self, forKey: .hideInFullScreen) ?? d.hideInFullScreen
         reactToTyping = try c.decodeIfPresent(Bool.self, forKey: .reactToTyping) ?? d.reactToTyping
         petsVisible = try c.decodeIfPresent(Bool.self, forKey: .petsVisible) ?? d.petsVisible
-        tricksByThemselves = try c.decodeIfPresent(Bool.self, forKey: .tricksByThemselves) ?? d.tricksByThemselves
+        trickPace = try c.decodeIfPresent(TrickPace.self, forKey: .trickPace) ?? d.trickPace
     }
 
     /// True when pets should not speak unprompted right now.
     public func isQuiet(at date: Date, calendar: Calendar = .current) -> Bool {
-        if chattiness == .silent { return true }
+        chattiness == .silent || isResting(at: date, calendar: calendar)
+    }
+
+    /// True during quiet hours and "quiet for an hour".
+    public func isResting(at date: Date, calendar: Calendar = .current) -> Bool {
         if let quietUntil, date < quietUntil { return true }
         return quietHours.contains(date, calendar: calendar)
     }

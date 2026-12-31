@@ -49,16 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 Snapshot.captureWindows(to: folder, prefix: "mood-\(activity.rawValue)")
             }
             model.pinnedActivity = nil
-            if let pet = model.data.pets.first {
-                model.stroke(pet.id)
-                model.perform(.running, by: pet.id)
-                for step in 0..<12 {
-                    let x = petWindows.frame(of: pet.id)?.midX ?? 0
-                    print("run", step, Int(x), model.facingRight.contains(pet.id) ? "right" : "left", model.activities[pet.id]?.rawValue ?? "-")
-                    if step == 2 || step == 7 { Snapshot.captureWindows(to: folder, prefix: "run-\(step)") }
-                    await pause(0.8)
-                }
-            }
+            if let pet = model.data.pets.first { await tryTricks(on: pet.id, folder: folder) }
             if model.data.pets.isEmpty {
                 for id in ["mochi", "biscuit"] {
                     if let template = PetCatalog.template(id: id) { model.adopt(template) }
@@ -78,6 +69,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             await pause(0.5)
             Snapshot.captureWindows(to: folder, prefix: "desktop")
             NSApp.terminate(nil)
+        }
+    }
+
+    /// Presses the real buttons with made-up mouse events and prints what the pet does.
+    private func tryTricks(on id: UUID, folder: URL) async {
+        func pause(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
+        func state() -> String { model.activities[id]?.rawValue ?? "-" }
+        func click(_ x: CGFloat, _ y: CGFloat) async {
+            guard let window = petWindows.panel(of: id) else { return }
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                if let event = NSEvent.mouseEvent(
+                    with: type, location: NSPoint(x: x, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                    window.sendEvent(event)
+                }
+                await pause(0.05)
+            }
+        }
+        guard let pet = model.pet(id), let window = petWindows.panel(of: id) else { return }
+        let side = PetWindowController.petSide(for: pet)
+        let middle = window.frame.width / 2
+        while model.activities[id] != .idle { await pause(0.3) }
+
+        model.showControls(id, true)
+        await pause(0.6)
+        Snapshot.captureWindows(to: folder, prefix: "buttons")
+        await click(middle, side + 50) // middle of the middle row: Chase Tail
+        print("pressed the button in the middle:", state(), "- buttons still up:", model.showingControls.contains(id))
+        await pause(1.5)
+        await click(middle, side / 2)
+        print("clicked the pet during a trick:", state())
+        await pause(5)
+        for _ in 0..<3 {
+            await click(middle, side / 2)
+            print("clicked the pet:", state())
+            while model.activities[id] != .idle { await pause(0.3) }
+        }
+        model.perform(.fetching, by: id)
+        for step in 0..<40 {
+            print("twig", step, Int(petWindows.frame(of: id)?.midX ?? 0), state())
+            if state() == "fetching", step % 3 == 0 { Snapshot.captureWindows(to: folder, prefix: "fetch-\(step)") }
+            if state() == "presenting" { Snapshot.captureWindows(to: folder, prefix: "present-\(step)") }
+            if state() == "idle" { break }
+            await pause(0.4)
+        }
+        model.perform(.running, by: id)
+        for step in 0..<16 {
+            print("run", step, Int(petWindows.frame(of: id)?.midX ?? 0), model.facingRight.contains(id) ? "right" : "left", state())
+            if step == 3 || step == 9 { Snapshot.captureWindows(to: folder, prefix: "run-\(step)") }
+            await pause(0.5)
         }
     }
 

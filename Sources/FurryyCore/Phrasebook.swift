@@ -87,6 +87,8 @@ public enum Phrasebook {
             case .playing: return ["Ball! Ball! BALL!", "Mine. My ball.", "Throw it again!"]
             case .rolling: return ["Belly rub, please?", "Tummy time."]
             case .spinning: return ["Who keeps following me?", "Almost got it!"]
+            case .fetching: return ["Wait here! I'll get you something!", "I know just the thing!"]
+            case .presenting: return ["I brought you this!", "For you! It's my best one.", "Look what I found!"]
             case .bowing: return ["Play with me!", "\(sound)! \(sound)! Let's play!"]
             default: return ["\(sound)!"]
             }

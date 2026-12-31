@@ -15,7 +15,10 @@ struct SettingsPage: View {
                 }
                 .pickerStyle(.segmented)
                 Toggle("Type along when I type", isOn: $model.data.settings.reactToTyping)
-                Toggle("Do tricks by themselves", isOn: $model.data.settings.tricksByThemselves)
+                Picker("Tricks by themselves", selection: $model.data.settings.trickPace) {
+                    ForEach(TrickPace.allCases, id: \.self) { Text($0.displayName).tag($0) }
+                }
+                .pickerStyle(.segmented)
                 Toggle("Hide during full-screen apps", isOn: $model.data.settings.hideInFullScreen)
             } header: {
                 Text("Behaviour")

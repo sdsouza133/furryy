@@ -64,7 +64,7 @@ struct StoreTests {
         let data = store.load()
         #expect(data.hasOnboarded)
         #expect(data.settings.chattiness == .chatty)
-        #expect(data.settings.tricksByThemselves)
+        #expect(data.settings.trickPace == .sometimes)
     }
 
     @Test func photoNamesCannotEscapeThePhotosFolder() {
@@ -83,7 +83,7 @@ struct StoreTests {
         let kinds: [SpeechKind] = [
             .hello, .welcomeBack(minutesAway: 5), .welcomeBack(minutesAway: 90), .petted, .chatter(hour: 9),
             .chatter(hour: 23), .companion(otherName: "Miso"), .reminder(title: "Drink some water"), .reminderDone, .wokenUp,
-        ] + PetActivity.tricks.map(SpeechKind.trick) + [
+        ] + (PetActivity.tricks + [.presenting]).map(SpeechKind.trick) + [
         ]
         for template in PetCatalog.templates {
             for kind in kinds {

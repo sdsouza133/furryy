@@ -123,7 +123,7 @@ struct PetsPage: View {
             PageScroll {
                 PageHeader(
                     title: "My Pets",
-                    subtitle: "They live on your desktop. Drag one to move it, click or stroke it to pet it, double-click for a trick, or throw it for a run.")
+                    subtitle: "They live on your desktop. Click one for a surprise trick, or point at it to choose one. Drag to move it, stroke it to pet it, throw it for a run.")
                 Toggle("Show pets on the desktop", isOn: $model.data.settings.petsVisible)
                     .toggleStyle(.switch)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 260, maximum: 400), spacing: 16)], spacing: 16) {

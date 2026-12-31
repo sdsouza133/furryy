@@ -4,20 +4,26 @@ import Foundation
 public enum PetActivity: String, Sendable, CaseIterable {
     case idle, typing, napping, petted, greeting, held
     case running, rolling, playing, spinning, bowing
+    /// Running home with something in its mouth, then putting it down.
+    case fetching, presenting
 
     /// Things a pet does for fun, by itself or when asked.
-    public static let tricks: [PetActivity] = [.running, .playing, .rolling, .spinning, .bowing]
+    public static let tricks: [PetActivity] = [.running, .fetching, .playing, .rolling, .spinning, .bowing]
 
-    public var isTrick: Bool { Self.tricks.contains(self) }
+    public var isTrick: Bool { self == .presenting || Self.tricks.contains(self) }
+
+    /// True while the pet moves across the screen.
+    public var isRun: Bool { self == .running || self == .fetching }
 
     /// How a trick is written in a menu.
     public var trickName: String {
         switch self {
-        case .running: "Run Around"
+        case .running: "Zoomies"
         case .playing: "Play Ball"
         case .rolling: "Roll Over"
-        case .spinning: "Chase Your Tail"
+        case .spinning: "Chase Tail"
         case .bowing: "Play Bow"
+        case .fetching: "Bring Twig"
         default: displayName.capitalized
         }
     }
@@ -38,6 +44,8 @@ public enum PetActivity: String, Sendable, CaseIterable {
         case .playing: "playing ball"
         case .spinning: "chasing a tail"
         case .bowing: "asking to play"
+        case .fetching: "bringing a twig"
+        case .presenting: "giving you a twig"
         }
     }
 }
@@ -181,8 +189,13 @@ public struct PetBrain: Sendable {
         if Self.isDue(&nextChatter, mean: config.chatterMeanInterval, now: now, random: random), activity == .idle {
             events.append(.chatter)
         }
-        if Self.isDue(&nextTrick, mean: config.trickMeanInterval, now: now, random: random), activity == .idle {
-            events.append(.trickTime)
+        if Self.isDue(&nextTrick, mean: config.trickMeanInterval, now: now, random: random) {
+            if activity == .idle {
+                events.append(.trickTime)
+            } else {
+                // Busy just now. Try again at the next quiet moment instead of skipping a turn.
+                nextTrick = now.addingTimeInterval(8)
+            }
         }
 
         return events

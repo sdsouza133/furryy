@@ -52,6 +52,10 @@ final class ClipPlayerNSView: NSView {
     private var clips: [URL: Clip] = [:]
     private var current: URL?
     private var still = false
+    /// How fast the clip on show plays. A run uses it to match the legs to the ground covered.
+    var pace: Float = 1 { didSet { if pace != oldValue { updatePlayback() } } }
+    /// Keeps playing while the pet is out of sight past the edge of the screen.
+    var playsOffscreen = false { didSet { if playsOffscreen != oldValue { updatePlayback() } } }
     private var occlusion: NSObjectProtocol?
 
     override init(frame: NSRect) {
@@ -161,11 +165,11 @@ final class ClipPlayerNSView: NSView {
     }
 
     private func updatePlayback() {
-        let visible = Self.playsWhenHidden || (window?.occlusionState.contains(.visible) ?? false)
+        let visible = Self.playsWhenHidden || playsOffscreen || (window?.occlusionState.contains(.visible) ?? false)
         for (url, clip) in clips {
             let fadingOut = clip.layer.presentation().map { $0.opacity > 0.01 } ?? false
             if visible, !still, url == current || fadingOut {
-                clip.player.play()
+                clip.player.rate = url == current ? pace : 1
             } else {
                 clip.player.pause()
             }

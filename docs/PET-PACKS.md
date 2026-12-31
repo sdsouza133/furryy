@@ -8,7 +8,7 @@ A pack is a folder of short see-through loops, one per activity. The app plays t
 2. **Main picture.** Give an image model (we used Gemini 3 Pro Image) all the photos and ask for the pet sitting, whole body in view, on flat `#00B140` green with no shadow. Check it against the photos. Markings and eye colour go wrong first.
 3. **One picture per activity**, made from the main picture: `napping`, `typing`, `petted`, `greeting`, `held`. Ask for the same size, light and camera height. Look at every one before paying for video.
 4. **Loops.** Give an image-to-video model (we used Kling 4.5) the same picture as first and last frame, 5 seconds, camera locked. That makes the loop seamless.
-   Tricks are optional: `playing`, `rolling`, `spinning` and `bowing` start and end on the **idle** picture, so they flow in and out of sitting. `running` needs its own side-view picture facing **left**, running in place; the app moves the window and flips it.
+   Tricks are optional: `playing`, `rolling`, `spinning` and `bowing` start and end on the **idle** picture, so they flow in and out of sitting. `fetching` (running left with something in its mouth) and `presenting` (sitting with it, putting it down, ending on the idle picture) go together with `running`. Film anything with green leaves on `#0047FF` blue instead; the script notices. `running` needs its own side-view picture facing **left**, running in place; the app moves the window and flips it.
 5. **Build the pack.** Name the clips after the activities, add a `pack.json`, and run:
 
    ```bash

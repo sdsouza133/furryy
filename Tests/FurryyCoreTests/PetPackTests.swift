@@ -34,6 +34,14 @@ struct PetPackTests {
         #expect(pack.clipURL(for: .typing).lastPathComponent == "idle.mov")
     }
 
+    @Test func fetchingNeedsAllThreeOfItsClips() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let half = try #require(PetPack(folder: makePack("half", clips: ["idle", "running", "fetching", "rolling"])))
+        #expect(half.tricks == [.running, .rolling])
+        let whole = try #require(PetPack(folder: makePack("whole", clips: ["idle", "running", "fetching", "presenting"])))
+        #expect(whole.tricks == [.running, .fetching])
+    }
+
     @Test func skipsFoldersThatAreNotPacks() throws {
         defer { try? FileManager.default.removeItem(at: root) }
         try makePack("no-idle", clips: ["typing"])

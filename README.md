@@ -11,7 +11,7 @@ A small, kind desktop pet for your Mac. It sits above your windows, naps when yo
 - **Fully animated real pets.** A pet pack turns a real pet into see-through 3D-film loops for sitting, sleeping, typing, waving and being cuddled. See [docs/PET-PACKS.md](docs/PET-PACKS.md).
 - **Twelve drawn friends.** Cats, dogs, rabbits, birds, a fox and a bear, each with a personality.
 - **Reacts to you.** Types on a tiny laptop while you type, naps after a few quiet minutes, waves when you come back, purrs when stroked.
-- **Does tricks.** Runs across the screen, plays ball, rolls over, chases its tail and bows to play.
+- **Does tricks.** Runs across the screen, runs off to bring you a twig, plays ball, rolls over, chases its tail and bows to play.
 - **Gentle reminders.** Water, stretch, meds, feeding, walks, vet visits, birthdays, with Done and Snooze.
 - **Stays out of the way.** Quiet hours, "quiet for an hour", and it hides when an app is full screen.
 
@@ -42,10 +42,11 @@ The app runs on Apple chip and Intel Macs. On another Mac, the first open needs 
 | Do this | To |
 | --- | --- |
 | Drag | Move the pet |
-| Click or stroke | Pet it |
-| Double-click | See a surprise trick |
+| Click | See a surprise trick |
+| Point at it | Get a button for each trick |
+| Stroke (move the pointer back and forth) | Pet it |
 | Drag and let go fast | Send it running across the screen and back |
-| Right-click | Tricks, nap, size, hide, open Furryy, quit |
+| Right-click (two-finger click, or Control-click) | Tricks, nap, size, hide, open Furryy, quit |
 
 ## Project layout
 

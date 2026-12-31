@@ -89,7 +89,7 @@ struct PetPose {
             pose.sweat = true
             pose.lookX = 0
             pose.lookY = 2
-        case .running, .rolling, .playing, .spinning, .bowing:
+        case .running, .rolling, .playing, .spinning, .bowing, .fetching, .presenting:
             // Drawn pets hop along happily.
             pose.eyes = .happy
             pose.mouth = .open

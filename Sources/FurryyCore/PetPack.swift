@@ -52,7 +52,11 @@ public struct PetPack: Identifiable, Equatable, Sendable {
 
     /// The tricks this pack has clips for.
     public var tricks: [PetActivity] {
-        PetActivity.tricks.filter { FileManager.default.fileExists(atPath: Self.clip($0, in: folder).path) }
+        PetActivity.tricks.filter { trick in
+            // Bringing something back takes three clips: running out, running home, putting it down.
+            let needed: [PetActivity] = trick == .fetching ? [.running, .fetching, .presenting] : [trick]
+            return needed.allSatisfy { FileManager.default.fileExists(atPath: Self.clip($0, in: folder).path) }
+        }
     }
 
     public func makePet() -> Pet {

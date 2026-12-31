@@ -26,12 +26,14 @@ private final class FirstClickHostingView<Content: View>: NSHostingView<Content>
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// Sits over the pet and handles the mouse: drag to move, click or stroke to pet,
-/// throw to make it run, double-click for a trick, right-click for the menu.
+/// Sits over the pet and handles the mouse: click for a trick, stroke to pet, drag to move,
+/// throw to make it run, right-click for the menu. Pointing at the pet shows its trick buttons.
 final class PetInteractionView: NSView {
     var onStroke: () -> Void = {}
     var onTrick: () -> Void = {}
-    var onPress: () -> Void = {}
+    var onHover: () -> Void = {}
+    /// Called as the button goes down. True when it caught the pet in the middle of a run.
+    var onPress: () -> Bool = { false }
     var onThrow: () -> Void = {}
     var onPickUp: () -> Void = {}
     var onPutDown: () -> Void = {}
@@ -40,6 +42,7 @@ final class PetInteractionView: NSView {
     private var mouseDownAt: NSPoint?
     private var windowOriginAtMouseDown: NSPoint = .zero
     private var dragging = false
+    private var caught = false
     /// Where the pointer was during the last moments of a drag, to tell a throw from a careful put-down.
     private var trail: [(point: NSPoint, time: TimeInterval)] = []
     private static let throwSpeed: CGFloat = 1300 // points per second
@@ -59,7 +62,7 @@ final class PetInteractionView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        onPress()
+        caught = onPress()
         trail = []
         mouseDownAt = NSEvent.mouseLocation
         windowOriginAtMouseDown = window?.frame.origin ?? .zero
@@ -89,10 +92,10 @@ final class PetInteractionView: NSView {
                 let time = max(0.02, event.timestamp - first.time)
                 if hypot(end.x - first.point.x, end.y - first.point.y) / time > Self.throwSpeed { onThrow() }
             }
-        } else if event.clickCount >= 2 {
-            onTrick()
-        } else {
+        } else if caught {
             onStroke()
+        } else {
+            onTrick()
         }
     }
 
@@ -100,6 +103,8 @@ final class PetInteractionView: NSView {
         guard let menu = menuProvider() else { return }
         NSMenu.popUpContextMenu(menu, with: event, for: self)
     }
+
+    override func mouseEntered(with event: NSEvent) { onHover() }
 
     /// Moving the pointer back and forth over the pet counts as stroking it.
     override func mouseMoved(with event: NSEvent) {
@@ -139,16 +144,72 @@ struct PetStageView: View {
                         bubble: bubble,
                         onDone: { bubble.reminderID.map(model.completeReminder) },
                         onLater: { bubble.reminderID.map { model.snoozeReminder($0) } })
-                        .padding(.bottom, -side * 0.06)
+                        .padding(.bottom, model.showingControls.contains(petID) ? 0 : -side * 0.06)
                         .transition(.scale(scale: 0.6, anchor: .bottom).combined(with: .opacity))
                         .id(bubble.id)
+                }
+                if model.showingControls.contains(petID) {
+                    TrickButtons(model: model, pet: pet)
+                        .transition(.scale(scale: 0.85, anchor: .bottom).combined(with: .opacity))
                 }
                 LivePetView(pet: pet, activity: model.activities[petID] ?? .idle, photo: model.photo(for: pet), pack: model.pack(for: pet), mirrored: model.facingRight.contains(petID))
                     .frame(width: side, height: side)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .animation(.spring(response: 0.35, dampingFraction: 0.72), value: model.bubbles[petID])
+            .animation(.spring(response: 0.3, dampingFraction: 0.8), value: model.showingControls.contains(petID))
         }
+    }
+}
+
+/// Small labelled buttons above a pet, so nobody has to know about right-clicking.
+struct TrickButtons: View {
+    @ObservedObject var model: AppModel
+    let pet: Pet
+
+    private var choices: [(title: String, action: () -> Void)] {
+        let tricks = model.tricks(for: pet).map { trick in
+            (title: trick.trickName, action: { model.perform(trick, by: pet.id) })
+        }
+        return tricks + [(title: model.isNapping(pet.id) ? "Wake Up" : "Nap", action: { model.toggleNap(pet.id) })]
+    }
+
+    var body: some View {
+        let all = choices
+        VStack(spacing: 5) {
+            ForEach(Array(stride(from: 0, to: all.count, by: 3)), id: \.self) { start in
+                HStack(spacing: 5) {
+                    ForEach(start..<min(start + 3, all.count), id: \.self) { index in
+                        Button(all[index].title) {
+                            model.showControls(pet.id, false)
+                            all[index].action()
+                        }
+                        .buttonStyle(ChipStyle())
+                    }
+                }
+            }
+        }
+        .padding(7)
+        .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+        .shadow(color: .black.opacity(0.2), radius: 7, y: 3)
+        .padding(.bottom, 2)
+    }
+}
+
+private struct ChipStyle: ButtonStyle {
+    @State private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+            .foregroundStyle(configuration.isPressed || hovering ? Color.white : Color.primary)
+            .padding(.horizontal, 9)
+            .frame(height: 24)
+            .background(
+                configuration.isPressed || hovering ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.quaternary),
+                in: Capsule())
+            .contentShape(Capsule())
+            .onHover { hovering = $0 }
     }
 }
 
@@ -204,8 +265,11 @@ private struct BubbleTail: Shape {
 /// One floating, see-through window per pet. It never takes keyboard focus.
 @MainActor
 final class PetWindowController {
-    static let bubbleRoom: CGFloat = 130
-    static let minWidth: CGFloat = 256
+    /// Space above the pet for its bubble and its trick buttons.
+    static let bubbleRoom: CGFloat = 215
+    /// How far above the pet the pointer may wander before the buttons go away.
+    private static let controlsHeight: CGFloat = 106
+    static let minWidth: CGFloat = 276
 
     static func petSide(for pet: Pet) -> CGFloat {
         200 * CGFloat(min(max(pet.scale, Pet.scaleRange.lowerBound), Pet.scaleRange.upperBound))
@@ -217,6 +281,8 @@ final class PetWindowController {
     private unowned let model: AppModel
     private var run: (path: RunPath, start: CFTimeInterval, y: CGFloat)?
     private var runTimer: Timer?
+    private var hoverTimer: Timer?
+    private var pointerLeftAt: Date?
 
     init(pet: Pet, model: AppModel, menu: @escaping (UUID) -> NSMenu) {
         petID = pet.id
@@ -240,10 +306,18 @@ final class PetWindowController {
 
         let id = pet.id
         interaction.onStroke = { [weak model] in model?.stroke(id) }
-        interaction.onTrick = { [weak model] in model?.performRandomTrick(id) }
+        interaction.onTrick = { [weak model] in model?.click(id) }
+        interaction.onHover = { [weak self] in self?.pointerArrived() }
         interaction.onThrow = { [weak model] in model?.perform(.running, by: id) }
-        interaction.onPress = { [weak self] in self?.stopRun(interrupted: true) }
-        interaction.onPickUp = { [weak model] in model?.hold(id) }
+        interaction.onPress = { [weak self] in
+            guard let self, self.run != nil else { return false }
+            self.stopRun(interrupted: true)
+            return true
+        }
+        interaction.onPickUp = { [weak self, weak model] in
+            self?.hideControls()
+            model?.hold(id)
+        }
         interaction.onPutDown = { [weak self, weak model] in
             guard let frame = self?.panel.frame else { return }
             model?.release(id, at: CGPoint(x: frame.midX, y: frame.minY))
@@ -252,20 +326,72 @@ final class PetWindowController {
         layout(for: pet, index: 0)
     }
 
+    // MARK: Trick buttons
+
+    /// Shows the buttons while the pointer is on the pet or on the buttons, then puts them away.
+    /// It watches the pointer itself because this window is never the active one.
+    private func pointerArrived() {
+        guard hoverTimer == nil, run == nil else { return }
+        pointerLeftAt = nil
+        let timer = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.followPointer() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        hoverTimer = timer
+    }
+
+    private func followPointer() {
+        let pet = interaction.frame.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY)
+        let zone = NSRect(x: panel.frame.minX, y: pet.minY, width: panel.frame.width, height: pet.height + Self.controlsHeight)
+        let showing = model.showingControls.contains(petID)
+        let activity = model.activities[petID] ?? .idle
+        if (showing ? zone : pet).contains(NSEvent.mouseLocation), run == nil, activity != .held {
+            pointerLeftAt = nil
+            if !showing, !activity.isTrick, NSEvent.pressedMouseButtons == 0 { model.showControls(petID, true) }
+        } else if let left = pointerLeftAt {
+            if Date().timeIntervalSince(left) > 0.5 { hideControls() }
+        } else {
+            pointerLeftAt = Date()
+        }
+    }
+
+    private func hideControls() {
+        hoverTimer?.invalidate()
+        hoverTimer = nil
+        pointerLeftAt = nil
+        model.showControls(petID, false)
+    }
+
     // MARK: Running
 
+    /// Points per second for a 200-point pet: the speed the paws push back in a running clip.
+    private static let runSpeed: CGFloat = 440
+
     /// Dashes to the far side of the screen and back to where it was. Returns the seconds it takes.
-    func startRun() -> TimeInterval? {
+    /// To fetch something it goes out of sight past the nearer edge first.
+    func startRun(offscreen: Bool) -> TimeInterval? {
         guard run == nil, let screen = panel.screen ?? NSScreen.main else { return nil }
         let half = interaction.frame.width / 2
-        let path = RunPath(
-            home: panel.frame.midX,
-            left: screen.visibleFrame.minX + half,
-            right: screen.visibleFrame.maxX - half,
-            speed: 440 * interaction.frame.width / 200)
+        let home = panel.frame.midX
+        let speed = Self.runSpeed * interaction.frame.width / 200
+        let path: RunPath?
+        if offscreen {
+            let out = panel.frame.width / 2 + 60
+            let left = screen.frame.minX - out, right = screen.frame.maxX + out
+            // The far edge when it sits right beside the near one, so there is something to see.
+            let near = home - left < right - home ? left : right
+            let far = near == left ? right : left
+            path = RunPath(home: home, far: abs(near - home) < screen.frame.width * 0.3 ? far : near, speed: speed)
+        } else {
+            path = RunPath(
+                home: home, left: screen.visibleFrame.minX + half, right: screen.visibleFrame.maxX - half,
+                speed: speed, laps: Int.random(in: 0..<3) == 0 ? 2 : 1)
+        }
         guard let path else { return nil }
+        hideControls()
         run = (path, CACurrentMediaTime(), panel.frame.minY)
         model.turn(petID, right: path.position(at: 0).facingRight)
+        clipView()?.playsOffscreen = true
         let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.stepRun() }
         }
@@ -279,7 +405,9 @@ final class PetWindowController {
         let elapsed = CACurrentMediaTime() - run.start
         let now = run.path.position(at: elapsed)
         panel.setFrameOrigin(NSPoint(x: now.x - panel.frame.width / 2, y: run.y))
-        if model.facingRight.contains(petID) != now.facingRight { model.turn(petID, right: now.facingRight) }
+        if model.facingRight.contains(petID) != now.facingRight { model.turn(petID, right: now.facingRight, homeward: now.homeward) }
+        // The legs go exactly as fast as the ground, or the paws would seem to slide.
+        clipView()?.pace = Float(max(0.35, now.pace))
         if elapsed >= run.path.duration { stopRun(interrupted: false) }
     }
 
@@ -288,11 +416,21 @@ final class PetWindowController {
         runTimer?.invalidate()
         runTimer = nil
         run = nil
+        clipView()?.pace = 1
+        clipView()?.playsOffscreen = false
         model.runEnded(petID, stoppedAt: interrupted ? CGPoint(x: panel.frame.midX, y: panel.frame.minY) : nil)
+    }
+
+    private func clipView() -> ClipPlayerNSView? {
+        func find(_ view: NSView) -> ClipPlayerNSView? {
+            (view as? ClipPlayerNSView) ?? view.subviews.lazy.compactMap(find).first
+        }
+        return panel.contentView.flatMap(find)
     }
 
     func close() {
         runTimer?.invalidate()
+        hoverTimer?.invalidate()
         run = nil
         panel.close()
     }
@@ -335,7 +473,7 @@ final class PetWindowManager {
     }
 
     func start() {
-        model.startRun = { [weak self] id in self?.controllers[id]?.startRun() }
+        model.startRun = { [weak self] id, offscreen in self?.controllers[id]?.startRun(offscreen: offscreen) }
         model.$data
             .map(\.pets)
             .removeDuplicates()
@@ -348,6 +486,10 @@ final class PetWindowManager {
             .removeDuplicates()
             .sink { [weak self] visible in self?.setVisible(visible) }
             .store(in: &subscriptions)
+    }
+
+    func panel(of petID: UUID) -> NSPanel? {
+        controllers[petID]?.panel
     }
 
     func frame(of petID: UUID) -> NSRect? {

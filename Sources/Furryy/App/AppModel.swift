@@ -46,8 +46,13 @@ final class AppModel: ObservableObject {
     @Published private(set) var hiddenForFullScreen = false
     /// Pets turned to face right while they run.
     @Published private(set) var facingRight: Set<UUID> = []
-    /// Moves a pet's window along a run and returns how long it takes. Set by the window manager.
-    var startRun: (UUID) -> TimeInterval? = { _ in nil }
+    /// Pets whose trick buttons are on show because the pointer is over them.
+    @Published private(set) var showingControls: Set<UUID> = []
+    private var lastTrick: [UUID: PetActivity] = [:]
+    /// Moves a pet's window along a run and returns how long it takes. With `offscreen` it runs
+    /// right out of sight before it turns back. Set by the window manager.
+    var startRun: (UUID, _ offscreen: Bool) -> TimeInterval? = { _, _ in nil }
+    private var fetchers: Set<UUID> = []
 
     let store: DataStore
     /// Pets with their own animations: built into the app, or dropped in the data folder.
@@ -116,7 +121,7 @@ final class AppModel: ObservableObject {
             var brain = brains[pet.id] ?? PetBrain()
             brain.config.reactToTyping = settings.reactToTyping
             brain.config.chatterMeanInterval = quiet ? nil : settings.chattiness.meanInterval
-            brain.config.trickMeanInterval = settings.tricksByThemselves && !quiet && !Self.reduceMotion ? 180 : nil
+            brain.config.trickMeanInterval = settings.isResting(at: now) || !petsOnScreen || Self.reduceMotion ? nil : settings.trickPace.meanInterval
             let events = brain.tick(now: now, input: input)
             brains[pet.id] = brain
             let activity = pinnedActivity ?? brain.activity
@@ -137,7 +142,8 @@ final class AppModel: ObservableObject {
                         say(.chatter(hour: Calendar.current.component(.hour, from: now)), pet: pet)
                     }
                 case .trickTime:
-                    if let trick = tricks(for: pet).randomElement() { perform(trick, by: pet.id) }
+                    // Not while someone is choosing a trick, or a reminder is waiting.
+                    if !showingControls.contains(pet.id), bubbles[pet.id]?.reminderID == nil { performRandomTrick(pet.id) }
                 case .activityChanged:
                     break
                 }
@@ -163,8 +169,7 @@ final class AppModel: ObservableObject {
     private func announceDueReminders(now: Date) {
         // Reminders were asked for, so they ignore "how talkative", but still respect quiet time.
         let settings = data.settings
-        let resting = settings.quietHours.contains(now) || (settings.quietUntil.map { now < $0 } ?? false)
-        guard petsOnScreen, !resting else { return }
+        guard petsOnScreen, !settings.isResting(at: now) else { return }
         for reminder in data.reminders where reminder.isDue(at: now) && !announcedReminders.contains(reminder.id) {
             guard let pet = data.pets.first(where: { bubbles[$0.id]?.reminderID == nil }) else { return }
             bubbles[pet.id] = Bubble(
@@ -257,8 +262,8 @@ final class AppModel: ObservableObject {
     }
 
     func stroke(_ petID: UUID) {
-        // Running under a resting pointer is not being stroked. A click ends the run first.
-        guard let pet = pet(petID), activities[petID] != .running else { return }
+        // A pointer still moving after a click must not cut the trick short.
+        guard let pet = pet(petID), activities[petID]?.isTrick != true else { return }
         let wasNapping = brains[petID]?.activity == .napping
         brains[petID, default: PetBrain()].pet(now: Date())
         activities[petID] = .petted
@@ -275,23 +280,50 @@ final class AppModel: ObservableObject {
     }
 
     func performRandomTrick(_ petID: UUID) {
-        guard let pet = pet(petID), let trick = tricks(for: pet).randomElement() else { return }
-        perform(trick, by: petID)
+        guard let pet = pet(petID) else { return }
+        let all = tricks(for: pet)
+        // Never the same one twice running, and zoomies a little more often than the rest.
+        let fresh = all.filter { $0 != lastTrick[petID] }
+        let choices = fresh.isEmpty ? all : fresh + fresh.filter { $0 == .running }
+        if let trick = choices.randomElement() { perform(trick, by: petID) }
+    }
+
+    /// One click: wakes a sleeping pet, otherwise a surprise trick. Lets a trick finish first.
+    func click(_ petID: UUID) {
+        switch activities[petID] {
+        case .napping: stroke(petID)
+        case let activity? where activity.isTrick: break
+        default: performRandomTrick(petID)
+        }
+    }
+
+    func showControls(_ petID: UUID, _ show: Bool) {
+        guard showingControls.contains(petID) != show else { return }
+        if show { showingControls.insert(petID) } else { showingControls.remove(petID) }
     }
 
     func perform(_ trick: PetActivity, by petID: UUID) {
-        guard let pet = pet(petID), activities[petID] != .held, activities[petID] != .running else { return }
+        guard let pet = pet(petID), activities[petID] != .held, activities[petID]?.isRun != true else { return }
         var duration: TimeInterval?
-        if trick == .running {
-            guard let run = startRun(petID) else { return }
+        if trick.isRun {
+            guard let run = startRun(petID, trick == .fetching) else { return }
             duration = run
         }
-        brains[petID, default: PetBrain()].perform(trick, now: Date(), duration: duration)
-        activities[petID] = trick
+        fetchers.remove(petID)
+        if trick == .fetching { fetchers.insert(petID) }
+        // It sets off with an empty mouth. The twig comes on the way home.
+        let first = trick == .fetching ? .running : trick
+        brains[petID, default: PetBrain()].perform(first, now: Date(), duration: duration)
+        activities[petID] = first
+        lastTrick[petID] = trick
         if !data.settings.isQuiet(at: Date()) { say(.trick(trick), pet: pet) }
     }
 
-    func turn(_ petID: UUID, right: Bool) {
+    func turn(_ petID: UUID, right: Bool, homeward: Bool = false) {
+        if homeward, fetchers.contains(petID), activities[petID] != .fetching {
+            brains[petID]?.perform(.fetching, now: Date(), duration: 60) // until the run says it is over
+            activities[petID] = .fetching
+        }
         if right { facingRight.insert(petID) } else { facingRight.remove(petID) }
     }
 
@@ -299,6 +331,11 @@ final class AppModel: ObservableObject {
     func runEnded(_ petID: UUID, stoppedAt anchor: CGPoint?) {
         facingRight.remove(petID)
         brains[petID]?.stopTrick()
+        let hasTwig = fetchers.remove(petID) != nil && anchor == nil
+        if hasTwig, let pet = pet(petID) {
+            brains[petID]?.perform(.presenting, now: Date())
+            if !data.settings.isQuiet(at: Date()) { say(.trick(.presenting), pet: pet) }
+        }
         activities[petID] = brains[petID]?.activity ?? .idle
         if let anchor {
             update(petID) {
